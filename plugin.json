@@ -1,0 +1,8 @@
+{
+    "name": "maestro",
+    "version": "0.1.0",
+    "type": "module",
+    "bin": {
+        "maestro": "./dist/index.js"
+    }
+}
