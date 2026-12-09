@@ -2,11 +2,11 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { architectSpec } from "./spec.js";
-import { createSession, decideSession, listSessions, loadSession, migrateSession, reviseSession, setProgress } from "./session.js";
+import { createSession, decideSession, listSessions, loadSession, reviseSession, setProgress } from "./session.js";
 
 async function main() {
   const args = process.argv.slice(2);
-  const usage = "Usage: maestro <record-spec|revise-spec> <project> <feature-id> <spec.json> | list <project> | <status|approve|migrate> <project> <feature-id> | request-changes <project> <feature-id> <feedback> | progress <project> <feature-id> <not_started|in_progress|completed>";
+  const usage = "Usage: muaddib <record-spec|revise-spec> <project> <feature-id> <spec.json> | list <project> | <status|approve> <project> <feature-id> | request-changes <project> <feature-id> <feedback> | progress <project> <feature-id> <not_started|in_progress|completed>";
   if (args.length === 0 || (args.length === 1 && args[0] === "--help")) {
     console.log(usage);
     return;
@@ -29,9 +29,7 @@ async function main() {
     console.log(JSON.stringify(await loadSession(project, featureId), null, 2));
     return;
   }
-  if (command === "migrate" && args.length === 3) {
-    await migrateSession(project, featureId);
-  } else if (command === "approve" && args.length === 3) {
+  if (command === "approve" && args.length === 3) {
     await decideSession(project, featureId, "approved", "");
   } else if (command === "request-changes" && args.length >= 4) {
     await decideSession(project, featureId, "changes_requested", args.slice(3).join(" "));

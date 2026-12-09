@@ -25,7 +25,7 @@
               "y": 29,
               "name": "Breadcrumb",
               "fill": "#697386",
-              "content": "maestro  /  Features",
+              "content": "muaddib  /  Features",
               "fontFamily": "Inter",
               "fontSize": 13
             },
@@ -398,7 +398,7 @@
               "y": 29,
               "name": "Detail breadcrumb",
               "fill": "#697386",
-              "content": "maestro  /  Features  /  improve-status",
+              "content": "muaddib  /  Features  /  improve-status",
               "fontFamily": "Inter",
               "fontSize": 13
             },
@@ -498,7 +498,7 @@
               "y": 425,
               "name": "Workflow description",
               "fill": "#697386",
-              "content": "Example only · Stages, transitions, agent and steps are not tracked by Maestro",
+              "content": "Example only · Stages, transitions, agent and steps are not tracked by Muad’Dib",
               "fontFamily": "Inter",
               "fontSize": 12
             },
@@ -1316,7 +1316,7 @@
               "y": 1131,
               "name": "Data provenance",
               "fill": "#697386",
-              "content": "Session values above are saved by Maestro. The workflow below is illustrative.",
+              "content": "Session values above are saved by Muad’Dib. The workflow below is illustrative.",
               "fontFamily": "Inter",
               "fontSize": 12
             },
@@ -1363,7 +1363,7 @@
                   "y": 78,
                   "name": "Supported workflow guidance",
                   "fill": "#48566A",
-                  "content": "Maestro records approval and progress; implementation and review are not part of its current workflow.",
+                  "content": "Muad’Dib records approval and progress; implementation and review are not part of its current workflow.",
                   "fontFamily": "Inter",
                   "fontSize": 13,
                   "fontWeight": "normal"
@@ -1375,7 +1375,7 @@
                   "y": 106,
                   "name": "Progress guidance",
                   "fill": "#48566A",
-                  "content": "If work happens outside the workflow, progress can be recorded with the Maestro CLI.",
+                  "content": "If work happens outside the workflow, progress can be recorded with the Muad’Dib CLI.",
                   "fontFamily": "Inter",
                   "fontSize": 12,
                   "fontWeight": "normal"
