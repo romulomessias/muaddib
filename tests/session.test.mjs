@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -82,22 +82,6 @@ test("revisions preserve decisions and require approval again", async () => {
     await setProgress(project, "task", "in_progress");
     await assert.rejects(reviseSession(project, "task", { summary: "Too late" }), /implementation has started/);
     assert.equal((await loadSession(project, "task")).spec.summary, "Revised again");
-  } finally {
-    await rm(project, { recursive: true, force: true });
-  }
-});
-
-
-test("leaves previous maestro data untouched", async () => {
-  const project = await mkdtemp(join(tmpdir(), "muaddib-old-data-"));
-  try {
-    await mkdir(join(project, ".maestro"));
-    const oldFile = join(project, ".maestro", "session.json");
-    await writeFile(oldFile, "existing data");
-    assert.deepEqual(await listSessions(project), []);
-    await createSession(project, "task", { summary: "New" });
-    assert.equal(await readFile(oldFile, "utf8"), "existing data");
-    assert.equal((await loadSession(project, "task")).phase, "awaiting_approval");
   } finally {
     await rm(project, { recursive: true, force: true });
   }

@@ -31,4 +31,4 @@ codex plugin add muaddib@local
 
 After building, run `npm link` from this repository to make the `muaddib` command available, then start a new Codex session. Native Architect definitions must also be available in the target project.
 
-Muad’Dib stores feature sessions in `.muaddib`. Existing `.maestro` data is left untouched and is not loaded automatically.
+Muad’Dib stores feature sessions in `.muaddib`.
