@@ -1,11 +1,11 @@
 {
-  "name": "maestro-local",
+  "name": "muaddib-local",
   "plugins": [
     {
-      "name": "maestro",
+      "name": "muaddib",
       "source": {
         "source": "local",
-        "path": "./plugins/maestro"
+        "path": "./plugins/muaddib"
       },
       "policy": {
         "installation": "AVAILABLE",

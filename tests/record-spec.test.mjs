@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 test("records a valid specification and preserves it across commands", async () => {
-  const project = await mkdtemp(join(tmpdir(), "maestro-record-"));
+  const project = await mkdtemp(join(tmpdir(), "muaddib-record-"));
   const input = join(project, "spec.json");
   const run = (...args) => execFileSync(process.execPath, ["dist/index.js", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   try {

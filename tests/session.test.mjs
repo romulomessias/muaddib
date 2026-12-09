@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createSession, decideSession, listSessions, loadSession, migrateSession, reviseSession, setProgress } from "../dist/session.js";
+import { createSession, decideSession, listSessions, loadSession, reviseSession, setProgress } from "../dist/session.js";
 
 test("decisions survive reload and protect the saved specification", async () => {
-  const project = await mkdtemp(join(tmpdir(), "maestro-session-"));
+  const project = await mkdtemp(join(tmpdir(), "muaddib-session-"));
   try {
     await createSession(project, "task", { summary: "Add a task" });
     await assert.rejects(createSession(project, "task", { summary: "Overwrite" }), /EEXIST/);
@@ -18,7 +18,7 @@ test("decisions survive reload and protect the saved specification", async () =>
     await decideSession(project, "task", "approved", "");
     assert.equal((await loadSession(project, "task")).phase, "approved");
     await assert.rejects(decideSession(project, "task", "approved", ""), /already/);
-    const path = join(project, ".maestro", "sessions", "task.json");
+    const path = join(project, ".muaddib", "sessions", "task.json");
     const edited = JSON.parse(await readFile(path, "utf8"));
     edited.spec.summary = "Altered";
     await writeFile(path, JSON.stringify(edited));
@@ -29,7 +29,7 @@ test("decisions survive reload and protect the saved specification", async () =>
 });
 
 test("records a valid request for changes", async () => {
-  const project = await mkdtemp(join(tmpdir(), "maestro-session-"));
+  const project = await mkdtemp(join(tmpdir(), "muaddib-session-"));
   try {
     await createSession(project, "task", { summary: "Add a task" });
     await decideSession(project, "task", "changes_requested", "Clarify the plan");
@@ -42,7 +42,7 @@ test("records a valid request for changes", async () => {
 });
 
 test("features have independent approvals and progress", async () => {
-  const project = await mkdtemp(join(tmpdir(), "maestro-features-"));
+  const project = await mkdtemp(join(tmpdir(), "muaddib-features-"));
   try {
     await Promise.all(["first", "second"].map(id => createSession(project, id, { summary: id })));
     await assert.rejects(createSession(project, "../escape", {}), /Invalid feature ID/);
@@ -60,26 +60,8 @@ test("features have independent approvals and progress", async () => {
   }
 });
 
-test("migration preserves the original session and refuses to overwrite", async () => {
-  const project = await mkdtemp(join(tmpdir(), "maestro-migrate-"));
-  try {
-    await createSession(project, "old", { summary: "Existing" });
-    await decideSession(project, "old", "approved", "");
-    const current = await loadSession(project, "old");
-    const { featureId, implementationProgress, ...legacy } = current;
-    const legacyPath = join(project, ".maestro", "session.json");
-    await writeFile(legacyPath, JSON.stringify(legacy));
-    await migrateSession(project, "migrated");
-    assert.equal((await loadSession(project, "migrated")).phase, "approved");
-    assert.deepEqual(JSON.parse(await readFile(legacyPath, "utf8")), legacy);
-    await assert.rejects(migrateSession(project, "migrated"), /EEXIST/);
-  } finally {
-    await rm(project, { recursive: true, force: true });
-  }
-});
-
 test("revisions preserve decisions and require approval again", async () => {
-  const project = await mkdtemp(join(tmpdir(), "maestro-revision-"));
+  const project = await mkdtemp(join(tmpdir(), "muaddib-revision-"));
   try {
     await createSession(project, "task", { summary: "Original" });
     await decideSession(project, "task", "changes_requested", "Clarify");
@@ -100,6 +82,22 @@ test("revisions preserve decisions and require approval again", async () => {
     await setProgress(project, "task", "in_progress");
     await assert.rejects(reviseSession(project, "task", { summary: "Too late" }), /implementation has started/);
     assert.equal((await loadSession(project, "task")).spec.summary, "Revised again");
+  } finally {
+    await rm(project, { recursive: true, force: true });
+  }
+});
+
+
+test("leaves previous maestro data untouched", async () => {
+  const project = await mkdtemp(join(tmpdir(), "muaddib-old-data-"));
+  try {
+    await mkdir(join(project, ".maestro"));
+    const oldFile = join(project, ".maestro", "session.json");
+    await writeFile(oldFile, "existing data");
+    assert.deepEqual(await listSessions(project), []);
+    await createSession(project, "task", { summary: "New" });
+    assert.equal(await readFile(oldFile, "utf8"), "existing data");
+    assert.equal((await loadSession(project, "task")).phase, "awaiting_approval");
   } finally {
     await rm(project, { recursive: true, force: true });
   }

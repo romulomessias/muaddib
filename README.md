@@ -19,3 +19,16 @@ Run the TypeScript check with:
 ```sh
 yarn typecheck
 ```
+
+## Codex workflow
+
+Register this repository as a local Codex marketplace and install the plugin:
+
+```sh
+codex plugin marketplace add /absolute/path/to/muaddib
+codex plugin add muaddib@muaddib-local
+```
+
+After building, run `npm link` from this repository to make the `muaddib` command available, then start a new Codex session. Native Architect definitions must also be available in the target project.
+
+Muad’Dib stores feature sessions in `.muaddib`. Existing `.maestro` data is left untouched and is not loaded automatically.

@@ -17,7 +17,7 @@ const sessionSchema = legacySchema.extend({
 });
 type Session = z.infer<typeof sessionSchema>;
 const fingerprint = (spec: unknown) => createHash("sha256").update(JSON.stringify(spec)).digest("hex");
-const folderFor = (directory: string) => join(directory, ".maestro", "sessions");
+const folderFor = (directory: string) => join(directory, ".muaddib", "sessions");
 const pathFor = (directory: string, featureId: string) => join(folderFor(directory), `${idSchema.parse(featureId)}.json`);
 
 export async function createSession(directory: string, featureId: string, spec: unknown) {
@@ -83,12 +83,4 @@ export async function setProgress(directory: string, featureId: string, progress
     if (session.phase !== "approved" && progress !== "not_started") throw new Error("The specification must be approved before implementation.");
     return { ...session, implementationProgress: progress };
   });
-}
-
-export async function migrateSession(directory: string, featureId: string) {
-  const path = pathFor(directory, featureId);
-  const legacy = legacySchema.parse(JSON.parse(await readFile(join(directory, ".maestro", "session.json"), "utf8")));
-  if (legacy.specHash !== fingerprint(legacy.spec)) throw new Error("The spec changed after the session was saved.");
-  await mkdir(folderFor(directory), { recursive: true });
-  await writeFile(path, JSON.stringify({ ...legacy, featureId, implementationProgress: "not_started" }, null, 2) + "\n", { flag: "wx" });
 }
