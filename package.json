@@ -2,13 +2,13 @@
   "name": "maestro",
   "version": "0.1.0",
   "description": "",
-  "homepage": "https://github.com/romulomessias/maestro#readme",
+  "homepage": "https://github.com/romulomessias/muaddib#readme",
   "bugs": {
-    "url": "https://github.com/romulomessias/maestro/issues"
+    "url": "https://github.com/romulomessias/muaddib/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/romulomessias/maestro.git"
+    "url": "git+https://github.com/romulomessias/muaddib.git"
   },
   "license": "ISC",
   "author": "Romulo Messias",
