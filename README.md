@@ -26,7 +26,7 @@ Register this repository as a local Codex marketplace and install the plugin:
 
 ```sh
 codex plugin marketplace add /absolute/path/to/muaddib
-codex plugin add muaddib@muaddib-local
+codex plugin add muaddib@local
 ```
 
 After building, run `npm link` from this repository to make the `muaddib` command available, then start a new Codex session. Native Architect definitions must also be available in the target project.
