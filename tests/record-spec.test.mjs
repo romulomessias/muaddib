@@ -17,6 +17,9 @@ test("records a valid specification and preserves it across commands", async () 
     assert.throws(() => run("record-spec", project, "example", input));
     assert.equal(JSON.parse(run("approve", project, "example")).phase, "approved");
     assert.equal(JSON.parse(run("status", project, "example")).phase, "approved");
+    await writeFile(input, JSON.stringify({ summary: "Invalid revision" }));
+    assert.throws(() => run("revise-spec", project, "example", input));
+    assert.equal(JSON.parse(run("status", project, "example")).phase, "approved");
     await writeFile(input, JSON.stringify({ summary: "Updated", requirements: ["One"], implementationSteps: ["Two"], acceptanceCriteria: ["Three"] }));
     const revised = JSON.parse(run("revise-spec", project, "example", input));
     assert.equal(revised.phase, "awaiting_approval");
