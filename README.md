@@ -6,7 +6,7 @@ It currently supports local feature sessions, specification approvals, and a Cod
 
 ## Getting started
 
-Install Node.js and Yarn, then run:
+Install Node.js 22.13 or later in the 22.x series, or Node.js 23.4 or later, and Yarn, then run:
 
 ```sh
 yarn install --immutable
@@ -32,3 +32,5 @@ codex plugin add muaddib@local
 After building, run `npm link` from this repository to make the `muaddib` command available, then start a new Codex session. Native Architect definitions must also be available in the target project.
 
 Muad’Dib stores feature sessions in `.muaddib`.
+
+Muad’Dib uses Node.js’s experimental built-in SQLite module to coordinate concurrent session updates and release locks after an interrupted process.
