@@ -7,3 +7,5 @@ export const architectSpec = z.strictObject({
   implementationSteps: z.array(text).min(1),
   acceptanceCriteria: z.array(text).min(1),
 });
+
+export type ArchitectSpec = z.infer<typeof architectSpec>;
