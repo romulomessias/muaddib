@@ -8,6 +8,9 @@ import { join } from "node:path";
 import test from "node:test";
 import { createSession, decideSession, listSessions, loadSession, reviseSession, setProgress } from "../dist/session.js";
 
+const decide = async (project, id, decision, feedback) => { const s = await loadSession(project, id); return decideSession(project, id, decision, feedback, s.specHash, s.versionId); };
+const revise = async (project, id, spec) => { const s = await loadSession(project, id); return reviseSession(project, id, spec, s.specHash, s.versionId); };
+
 test("decisions survive reload and protect the saved specification", async () => {
   const project = await mkdtemp(join(tmpdir(), "muaddib-session-"));
   try {
@@ -15,12 +18,12 @@ test("decisions survive reload and protect the saved specification", async () =>
     await assert.rejects(createSession(project, "task", { summary: "Overwrite" }), /EEXIST/);
     const original = await loadSession(project, "task");
     for (const feedback of ["", "  "]) {
-      await assert.rejects(decideSession(project, "task", "changes_requested", feedback), /Feedback is required/);
+      await assert.rejects(decide(project, "task", "changes_requested", feedback), /Feedback is required/);
       assert.deepEqual(await loadSession(project, "task"), original);
     }
-    await decideSession(project, "task", "approved", "");
+    await decide(project, "task", "approved", "");
     assert.equal((await loadSession(project, "task")).phase, "approved");
-    await assert.rejects(decideSession(project, "task", "approved", ""), /already/);
+    await assert.rejects(decide(project, "task", "approved", ""), /already/);
     const path = join(project, ".muaddib", "sessions", "task.json");
     const edited = JSON.parse(await readFile(path, "utf8"));
     edited.spec.summary = "Altered";
@@ -35,7 +38,7 @@ test("records a valid request for changes", async () => {
   const project = await mkdtemp(join(tmpdir(), "muaddib-session-"));
   try {
     await createSession(project, "task", { summary: "Add a task" });
-    await decideSession(project, "task", "changes_requested", "Clarify the plan");
+    await decide(project, "task", "changes_requested", "Clarify the plan");
     const session = await loadSession(project, "task");
     assert.equal(session.phase, "changes_requested");
     assert.equal(session.feedback, "Clarify the plan");
@@ -51,8 +54,8 @@ test("features have independent approvals and progress", async () => {
     await assert.rejects(createSession(project, "../escape", {}), /Invalid feature ID/);
     await assert.rejects(setProgress(project, "first", "in_progress"), /approved/);
     await Promise.all([
-      decideSession(project, "first", "approved", ""),
-      decideSession(project, "second", "changes_requested", "Clarify")
+      decide(project, "first", "approved", ""),
+      decide(project, "second", "changes_requested", "Clarify")
     ]);
     await setProgress(project, "first", "in_progress");
     assert.deepEqual((await listSessions(project)).map(s => [s.featureId, s.phase, s.implementationProgress]), [
@@ -67,23 +70,23 @@ test("revisions preserve decisions and require approval again", async () => {
   const project = await mkdtemp(join(tmpdir(), "muaddib-revision-"));
   try {
     await createSession(project, "task", { summary: "Original" });
-    await decideSession(project, "task", "changes_requested", "Clarify");
-    await assert.rejects(reviseSession(project, "task", { summary: "Original" }), /unchanged/);
-    await reviseSession(project, "task", { summary: "Revised" });
+    await decide(project, "task", "changes_requested", "Clarify");
+    await assert.rejects(revise(project, "task", { summary: "Original" }), /unchanged/);
+    await revise(project, "task", { summary: "Revised" });
     let session = await loadSession(project, "task");
     assert.equal(session.phase, "awaiting_approval");
     assert.equal(session.feedback, "");
     assert.equal(session.previousVersions[0].feedback, "Clarify");
     assert.deepEqual(session.previousVersions[0].spec, { summary: "Original" });
     await assert.rejects(setProgress(project, "task", "in_progress"), /approved/);
-    await decideSession(project, "task", "approved", "");
-    await reviseSession(project, "task", { summary: "Revised again" });
+    await decide(project, "task", "approved", "");
+    await revise(project, "task", { summary: "Revised again" });
     session = await loadSession(project, "task");
     assert.equal(session.phase, "awaiting_approval");
     assert.equal(session.previousVersions[1].phase, "approved");
-    await decideSession(project, "task", "approved", "");
+    await decide(project, "task", "approved", "");
     await setProgress(project, "task", "in_progress");
-    await assert.rejects(reviseSession(project, "task", { summary: "Too late" }), /implementation has started/);
+    await assert.rejects(revise(project, "task", { summary: "Too late" }), /implementation has started/);
     assert.equal((await loadSession(project, "task")).spec.summary, "Revised again");
   } finally {
     await rm(project, { recursive: true, force: true });
@@ -115,18 +118,18 @@ test("progress cannot reset after starting, and completed work can be reopened",
   try {
     await createSession(project, "task", { summary: "Original" });
     await setProgress(project, "task", "not_started");
-    await decideSession(project, "task", "approved", "");
+    await decide(project, "task", "approved", "");
     await setProgress(project, "task", "in_progress");
     await setProgress(project, "task", "in_progress");
     await assert.rejects(setProgress(project, "task", "not_started"), /Cannot reset/);
-    await assert.rejects(reviseSession(project, "task", { summary: "Changed" }), /implementation has started/);
+    await assert.rejects(revise(project, "task", { summary: "Changed" }), /implementation has started/);
     await setProgress(project, "task", "completed");
     await setProgress(project, "task", "completed");
     await assert.rejects(setProgress(project, "task", "not_started"), /Cannot reset/);
     await setProgress(project, "task", "in_progress");
     assert.equal((await loadSession(project, "task")).implementationProgress, "in_progress");
     await createSession(project, "direct", { summary: "Other" });
-    await decideSession(project, "direct", "approved", "");
+    await decide(project, "direct", "approved", "");
     await setProgress(project, "direct", "completed");
     assert.equal((await loadSession(project, "direct")).implementationProgress, "completed");
   } finally {
@@ -147,7 +150,7 @@ test("a killed updater releases its lock, preserves JSON and allows retry", { sk
       const fs = require("node:fs/promises");
       fs.rename = async () => { console.log("locked"); await new Promise(() => setInterval(() => {}, 1000)); };
       require("node:module").syncBuiltinESMExports();
-      import(process.argv[2]).then(m => m.decideSession(process.argv[1], "task", "approved", ""));
+      import(process.argv[2]).then(m => m.loadSession(process.argv[1], "task").then(s => m.decideSession(process.argv[1], "task", "approved", "", s.specHash, s.versionId)));
     `;
     holder = spawn(process.execPath, ["--no-warnings", "-e", script, project, moduleUrl], { stdio: ["ignore", "pipe", "pipe"] });
     const event = await Promise.race([
@@ -155,14 +158,14 @@ test("a killed updater releases its lock, preserves JSON and allows retry", { sk
       once(holder, "exit").then(([code]) => `exited:${code}`),
     ]);
     assert.equal(event, "locked");
-    await assert.rejects(decideSession(project, "task", "approved", ""), /Session is being updated/);
+    await assert.rejects(decide(project, "task", "approved", ""), /Session is being updated/);
     assert.deepEqual(await listSessions(project), [before]);
     const exited = once(holder, "exit");
     holder.kill("SIGKILL");
     await exited;
     holder = undefined;
     assert.deepEqual(JSON.parse(await readFile(sessionPath, "utf8")), before);
-    await decideSession(project, "task", "approved", "");
+    await decide(project, "task", "approved", "");
     assert.equal((await loadSession(project, "task")).phase, "approved");
     assert.deepEqual((await listSessions(project)).map(session => session.featureId), ["task"]);
   } finally {
@@ -176,12 +179,119 @@ test("concurrent updates in one process fail promptly without losing state", asy
   try {
     await createSession(project, "task", { summary: "Original" });
     const results = await Promise.allSettled([
-      decideSession(project, "task", "approved", ""),
-      decideSession(project, "task", "approved", ""),
+      decide(project, "task", "approved", ""),
+      decide(project, "task", "approved", ""),
     ]);
     assert.equal(results.filter(result => result.status === "fulfilled").length, 1);
     assert.match(results.find(result => result.status === "rejected").reason.message, /Session is being updated/);
     assert.equal((await loadSession(project, "task")).phase, "approved");
+  } finally {
+    await rm(project, { recursive: true, force: true });
+  }
+});
+
+
+test("decisions reject a stale presented specification", async () => {
+  const project = await mkdtemp(join(tmpdir(), "muaddib-stale-decision-"));
+  try {
+    await createSession(project, "task", { summary: "Original" });
+    const original = await loadSession(project, "task");
+    await revise(project, "task", { summary: "Revised" });
+    const revised = await loadSession(project, "task");
+    for (const [decision, feedback] of [["approved", ""], ["changes_requested", "Clarify"]]) {
+      await assert.rejects(decideSession(project, "task", decision, feedback, original.specHash, original.versionId), /changed since it was presented/);
+      assert.deepEqual(await loadSession(project, "task"), revised);
+    }
+    await assert.rejects(decideSession(project, "task", "approved", ""), /changed since it was presented/);
+    await decideSession(project, "task", "changes_requested", "Clarify", revised.specHash, revised.versionId);
+    assert.equal((await loadSession(project, "task")).phase, "changes_requested");
+  } finally {
+    await rm(project, { recursive: true, force: true });
+  }
+});
+
+
+test("approved specifications accept change requests only before implementation", async () => {
+  const project = await mkdtemp(join(tmpdir(), "muaddib-approved-request-"));
+  try {
+    await createSession(project, "task", { summary: "Original" });
+    await decide(project, "task", "approved", "");
+    const approved = await loadSession(project, "task");
+    await decideSession(project, "task", "changes_requested", "Clarify", approved.specHash, approved.versionId);
+    const requested = await loadSession(project, "task");
+    assert.equal(requested.phase, "changes_requested");
+    assert.equal(requested.feedback, "Clarify");
+    assert.equal(requested.previousVersions[0].phase, "approved");
+    assert.equal(requested.previousVersions[0].specHash, approved.specHash);
+    await assert.rejects(setProgress(project, "task", "in_progress"), /approved/);
+    await reviseSession(project, "task", { summary: "Revised" }, approved.specHash, approved.versionId);
+    const revised = await loadSession(project, "task");
+    assert.equal(revised.phase, "awaiting_approval");
+    assert.deepEqual(revised.previousVersions.map(v => v.phase), ["approved", "changes_requested"]);
+    await decide(project, "task", "approved", "");
+    await setProgress(project, "task", "in_progress");
+    const started = await loadSession(project, "task");
+    await assert.rejects(decideSession(project, "task", "changes_requested", "Revise", started.specHash, started.versionId), /implementation has started/);
+    assert.deepEqual(await loadSession(project, "task"), started);
+  } finally {
+    await rm(project, { recursive: true, force: true });
+  }
+});
+
+test("stale Architect revisions cannot replace a newer approved specification", async () => {
+  const project = await mkdtemp(join(tmpdir(), "muaddib-stale-revision-"));
+  try {
+    await createSession(project, "task", { summary: "Original" });
+    const old = await loadSession(project, "task");
+    await reviseSession(project, "task", { summary: "Newer" }, old.specHash, old.versionId);
+    await decide(project, "task", "approved", "");
+    const approved = await loadSession(project, "task");
+    await assert.rejects(reviseSession(project, "task", { summary: "Stale" }, old.specHash, old.versionId), /changed since the revision began/);
+    assert.deepEqual(await loadSession(project, "task"), approved);
+  } finally {
+    await rm(project, { recursive: true, force: true });
+  }
+});
+
+
+test("reverted content is a new version and rejects stale decisions and revisions", async () => {
+  const project = await mkdtemp(join(tmpdir(), "muaddib-aba-"));
+  try {
+    await createSession(project, "task", { summary: "A" });
+    const first = await loadSession(project, "task");
+    await decideSession(project, "task", "approved", "", first.specHash, first.versionId);
+    await reviseSession(project, "task", { summary: "B" }, first.specHash, first.versionId);
+    const second = await loadSession(project, "task");
+    await reviseSession(project, "task", { summary: "A" }, second.specHash, second.versionId);
+    const reverted = await loadSession(project, "task");
+    assert.equal(reverted.specHash, first.specHash);
+    assert.notEqual(reverted.versionId, first.versionId);
+    for (const [decision, feedback] of [["approved", ""], ["changes_requested", "Clarify"]]) {
+      await assert.rejects(decideSession(project, "task", decision, feedback, first.specHash, first.versionId), /changed since it was presented/);
+      assert.deepEqual(await loadSession(project, "task"), reverted);
+    }
+    await assert.rejects(reviseSession(project, "task", { summary: "Stale" }, first.specHash, first.versionId), /changed since the revision began/);
+    assert.deepEqual(await loadSession(project, "task"), reverted);
+    await decideSession(project, "task", "approved", "", reverted.specHash, reverted.versionId);
+    assert.equal((await loadSession(project, "task")).phase, "approved");
+  } finally {
+    await rm(project, { recursive: true, force: true });
+  }
+});
+
+
+test("a session missing its required version is rejected without changing its file", async () => {
+  const project = await mkdtemp(join(tmpdir(), "muaddib-invalid-version-"));
+  try {
+    await createSession(project, "task", { summary: "Existing" });
+    const path = join(project, ".muaddib", "sessions", "task.json");
+    const invalid = JSON.parse(await readFile(path, "utf8"));
+    delete invalid.versionId;
+    const bytes = JSON.stringify(invalid);
+    await writeFile(path, bytes);
+    await assert.rejects(loadSession(project, "task"));
+    await assert.rejects(decideSession(project, "task", "approved", "", invalid.specHash, "missing"));
+    assert.equal(await readFile(path, "utf8"), bytes);
   } finally {
     await rm(project, { recursive: true, force: true });
   }

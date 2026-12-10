@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
+const tokens = ({ specHash, versionId }) => [specHash, versionId];
+
 test("records a valid specification and preserves it across commands", async () => {
   const project = await mkdtemp(join(tmpdir(), "muaddib-record-"));
   const input = join(project, "spec.json");
@@ -15,16 +17,88 @@ test("records a valid specification and preserves it across commands", async () 
     await writeFile(input, JSON.stringify({ summary: "Example", requirements: ["One"], implementationSteps: ["Two"], acceptanceCriteria: ["Three"] }));
     assert.equal(JSON.parse(run("record-spec", project, "example", input)).phase, "awaiting_approval");
     assert.throws(() => run("record-spec", project, "example", input));
-    assert.equal(JSON.parse(run("approve", project, "example")).phase, "approved");
+    assert.equal(JSON.parse(run("approve", project, "example", ...tokens(JSON.parse(run("status", project, "example"))))).phase, "approved");
     assert.equal(JSON.parse(run("status", project, "example")).phase, "approved");
     await writeFile(input, JSON.stringify({ summary: "Invalid revision" }));
-    assert.throws(() => run("revise-spec", project, "example", input));
+    assert.throws(() => run("revise-spec", project, "example", input, ...tokens(JSON.parse(run("status", project, "example")))));
     assert.equal(JSON.parse(run("status", project, "example")).phase, "approved");
     await writeFile(input, JSON.stringify({ summary: "Updated", requirements: ["One"], implementationSteps: ["Two"], acceptanceCriteria: ["Three"] }));
-    const revised = JSON.parse(run("revise-spec", project, "example", input));
+    const revised = JSON.parse(run("revise-spec", project, "example", input, ...tokens(JSON.parse(run("status", project, "example")))));
     assert.equal(revised.phase, "awaiting_approval");
     assert.equal(revised.previousVersions[0].phase, "approved");
-    assert.equal(JSON.parse(run("approve", project, "example")).phase, "approved");
+    assert.equal(JSON.parse(run("approve", project, "example", ...tokens(JSON.parse(run("status", project, "example"))))).phase, "approved");
+  } finally {
+    await rm(project, { recursive: true, force: true });
+  }
+});
+
+
+test("CLI rejects decisions for an older presented specification", async () => {
+  const project = await mkdtemp(join(tmpdir(), "muaddib-stale-cli-"));
+  const input = join(project, "spec.json");
+  const run = (...args) => execFileSync(process.execPath, ["dist/index.js", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  try {
+    const original = { summary: "Original", requirements: ["One"], implementationSteps: ["Two"], acceptanceCriteria: ["Three"] };
+    await writeFile(input, JSON.stringify(original));
+    const old = JSON.parse(run("record-spec", project, "task", input));
+    await writeFile(input, JSON.stringify({ ...original, summary: "Revised" }));
+    const revised = JSON.parse(run("revise-spec", project, "task", input, old.specHash, old.versionId));
+    assert.throws(() => run("approve", project, "task", old.specHash, old.versionId), /changed since it was presented/);
+    assert.throws(() => run("request-changes", project, "task", old.specHash, old.versionId, "Clarify"), /changed since it was presented/);
+    assert.deepEqual(JSON.parse(run("status", project, "task")), revised);
+    assert.equal(JSON.parse(run("request-changes", project, "task", revised.specHash, revised.versionId, "Clarify")).phase, "changes_requested");
+  } finally {
+    await rm(project, { recursive: true, force: true });
+  }
+});
+
+
+test("CLI safely handles changes after approval and stale revisions", async () => {
+  const project = await mkdtemp(join(tmpdir(), "muaddib-approved-revision-cli-"));
+  const input = join(project, "spec.json");
+  const run = (...args) => execFileSync(process.execPath, ["dist/index.js", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  try {
+    const original = { summary: "Original", requirements: ["One"], implementationSteps: ["Two"], acceptanceCriteria: ["Three"] };
+    await writeFile(input, JSON.stringify(original));
+    const old = JSON.parse(run("record-spec", project, "task", input));
+    run("approve", project, "task", old.specHash, old.versionId);
+    const requested = JSON.parse(run("request-changes", project, "task", old.specHash, old.versionId, "Clarify"));
+    assert.equal(requested.phase, "changes_requested");
+    assert.equal(requested.previousVersions[0].phase, "approved");
+    await writeFile(input, JSON.stringify({ ...original, summary: "Newer" }));
+    const newer = JSON.parse(run("revise-spec", project, "task", input, old.specHash, old.versionId));
+    const approved = JSON.parse(run("approve", project, "task", newer.specHash, newer.versionId));
+    await writeFile(input, JSON.stringify({ ...original, summary: "Stale" }));
+    assert.throws(() => run("revise-spec", project, "task", input, old.specHash, old.versionId), /changed since the revision began/);
+    assert.deepEqual(JSON.parse(run("status", project, "task")), approved);
+    run("progress", project, "task", "in_progress");
+    assert.throws(() => run("request-changes", project, "task", newer.specHash, newer.versionId, "Clarify again"), /implementation has started/);
+  } finally {
+    await rm(project, { recursive: true, force: true });
+  }
+});
+
+
+test("CLI rejects an old version even if the specification returns to identical content", async () => {
+  const project = await mkdtemp(join(tmpdir(), "muaddib-aba-cli-"));
+  const input = join(project, "spec.json");
+  const run = (...args) => execFileSync(process.execPath, ["dist/index.js", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  try {
+    const original = { summary: "A", requirements: ["One"], implementationSteps: ["Two"], acceptanceCriteria: ["Three"] };
+    await writeFile(input, JSON.stringify(original));
+    const first = JSON.parse(run("record-spec", project, "task", input));
+    run("approve", project, "task", first.specHash, first.versionId);
+    await writeFile(input, JSON.stringify({ ...original, summary: "B" }));
+    const second = JSON.parse(run("revise-spec", project, "task", input, first.specHash, first.versionId));
+    await writeFile(input, JSON.stringify(original));
+    const reverted = JSON.parse(run("revise-spec", project, "task", input, second.specHash, second.versionId));
+    assert.equal(reverted.specHash, first.specHash);
+    assert.notEqual(reverted.versionId, first.versionId);
+    assert.throws(() => run("approve", project, "task", first.specHash, first.versionId), /changed since it was presented/);
+    assert.throws(() => run("request-changes", project, "task", first.specHash, first.versionId, "Clarify"), /changed since it was presented/);
+    assert.throws(() => run("revise-spec", project, "task", input, first.specHash, first.versionId), /changed since the revision began/);
+    assert.deepEqual(JSON.parse(run("status", project, "task")), reverted);
+    assert.equal(JSON.parse(run("approve", project, "task", reverted.specHash, reverted.versionId)).phase, "approved");
   } finally {
     await rm(project, { recursive: true, force: true });
   }

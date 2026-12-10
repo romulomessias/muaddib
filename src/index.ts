@@ -2,20 +2,21 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { architectSpec } from "./spec.js";
-import { createSession, decideSession, listSessions, loadSession, reviseSession, setProgress } from "./session.js";
+import { assertProjectDirectory, createSession, decideSession, listSessions, loadSession, reviseSession, setProgress } from "./session.js";
 
 async function main() {
   const args = process.argv.slice(2);
-  const usage = "Usage: muaddib <record-spec|revise-spec> <project> <feature-id> <spec.json> | list <project> | <status|approve> <project> <feature-id> | request-changes <project> <feature-id> <feedback> | progress <project> <feature-id> <not_started|in_progress|completed>";
+  const usage = "Usage: muaddib record-spec <project> <feature-id> <spec.json> | revise-spec <project> <feature-id> <spec.json> <base-spec-hash> <base-version-id> | list <project> | status <project> <feature-id> | approve <project> <feature-id> <spec-hash> <version-id> | request-changes <project> <feature-id> <spec-hash> <version-id> <feedback> | progress <project> <feature-id> <not_started|in_progress|completed>";
   if (args.length === 0 || (args.length === 1 && args[0] === "--help")) {
     console.log(usage);
     return;
   }
   const [command, directory, featureId, value] = args;
-  if ((command === "record-spec" || command === "revise-spec") && directory && featureId && value && args.length === 4) {
+  if (directory) await assertProjectDirectory(resolve(directory));
+  if (directory && featureId && value && ((command === "record-spec" && args.length === 4) || (command === "revise-spec" && args.length === 6 && args[4] && args[5]))) {
     const spec = architectSpec.parse(JSON.parse(await readFile(value, "utf8")));
     if (command === "record-spec") await createSession(resolve(directory), featureId, spec);
-    else await reviseSession(resolve(directory), featureId, spec);
+    else await reviseSession(resolve(directory), featureId, spec, args[4]!, args[5]!);
     console.log(JSON.stringify(await loadSession(resolve(directory), featureId), null, 2));
     return;
   }
@@ -29,10 +30,10 @@ async function main() {
     console.log(JSON.stringify(await loadSession(project, featureId), null, 2));
     return;
   }
-  if (command === "approve" && args.length === 3) {
-    await decideSession(project, featureId, "approved", "");
-  } else if (command === "request-changes" && args.length >= 4) {
-    await decideSession(project, featureId, "changes_requested", args.slice(3).join(" "));
+  if (command === "approve" && value && args[4] && args.length === 5) {
+    await decideSession(project, featureId, "approved", "", value, args[4]);
+  } else if (command === "request-changes" && value && args[4] && args.length >= 6) {
+    await decideSession(project, featureId, "changes_requested", args.slice(5).join(" "), value, args[4]);
   } else if (command === "progress" && args.length === 4 && (value === "not_started" || value === "in_progress" || value === "completed")) {
     await setProgress(project, featureId, value);
   } else {
