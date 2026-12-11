@@ -7,6 +7,26 @@ description: Plan a feature in the user's project and request approval of its te
 
 Use Muad’Dib's local commands to track the Architect's specification and the user's decision. The coding client executes the agent; Muad’Dib records the workflow state.
 
+## Progress in Codex
+
+After checking for an existing session, show a short Markdown specification progress block and update it whenever a stage or agent starts, finishes, fails, or needs a user decision. Include the active stage and agent; say when no stage or agent is active. Use the actual command results and delegation events, not assumed agent activity. The stages are **Specification** and **Approval**; use pending, active, completed, or failed as appropriate.
+
+- For a new feature with no saved session, both stages are pending before the Architect starts. While the Architect is drafting or revising, Specification is active with Architect as the active agent; Approval is pending.
+- After `record-spec` or `revise-spec` succeeds, Specification is completed and Approval is active, waiting for the user; no agent is active. After `approve` succeeds, both are completed and no agent is active.
+- After `request-changes` succeeds, show Specification and Approval as pending, the saved feedback, and no active agent until the Architect actually starts the revision.
+- On resume, derive the block from the loaded session: `awaiting_approval` means Specification completed and Approval active; `changes_requested` means both pending with the saved feedback; `approved` means both completed. In all three cases, show the saved `implementationProgress` separately and do not imply the feature itself is complete; no agent is active unless one has actually been started in the current execution.
+- If a command or delegation fails, identify the failed stage and error, stop, and report that the last saved session is unchanged when applicable. Failure and live agent activity are not persisted, so do not claim they survive resumption.
+
+Example while awaiting approval:
+
+```markdown
+**Specification progress**
+- Specification: completed
+- Approval: active — waiting for your decision
+- Active stage: Approval; active agent: none
+- Implementation: not started (saved state)
+```
+
 1. Resolve the selected project root to an existing absolute directory and use it as `<absolute-project-path>` in every command. Use the existing issue or ticket identifier as the feature ID when available, normalized to lowercase letters, numbers and hyphens (for example, `ROM-94` becomes `rom-94` and `#123` becomes `123`). Otherwise choose a short ID using that format. Run `muaddib list <absolute-project-path>` and check whether this feature already has a session. If listing fails, stop and report the error. If the feature already has a session, load its status and resume it; do not delegate a new specification or overwrite the session.
 2. Delegate the brief and relevant project context to the available Architect subagent. Ask it to inspect the project and return JSON with nonempty `summary`, `requirements`, `implementationSteps`, and `acceptanceCriteria`; the last three are arrays of nonempty strings. It must not implement the feature. If delegation fails, is unavailable, or returns no valid specification, stop, report the failure, and leave the session unchanged. Do not substitute your own specification.
 3. Save the JSON to a new file in the project and run `muaddib record-spec <absolute-project-path> <feature-id> <spec.json>`. Present the specification together with its `specHash` and `versionId` from the command output and ask for explicit approval of that version. Stop and wait for the user.
