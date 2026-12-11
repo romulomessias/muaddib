@@ -34,6 +34,8 @@ codex plugin add muaddib@sf
 
 In each project where you want to use Muad’Dib, run `muaddib setup` from the project root and start a new trusted Codex session. Setup installs the Architect without changing the project’s skills or configuration. If the project already has a different `.codex/agents/architect.toml`, setup leaves it unchanged and reports the conflict.
 
+The Architect uses relevant project skills available to Codex when preparing a specification. Projects without additional skills work normally.
+
 To update Muad’Dib, build and install the new package, then refresh the plugin:
 
 ```sh
