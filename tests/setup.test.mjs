@@ -41,7 +41,7 @@ test("package contains the executable, marketplace, skill and Architect", async 
       cwd: process.cwd(), encoding: "utf8", env: { ...process.env, npm_config_cache: cache }, stdio: ["ignore", "pipe", "pipe"]
     });
     const files = new Set(JSON.parse(result)[0].files.map(file => file.path));
-    for (const path of ["dist/index.js", "dist/session.js", "dist/spec.js", ".agents/plugins/marketplace.json", ".codex/agents/architect.toml", "plugins/muaddib/plugin.json", "plugins/muaddib/skills/muaddib-feature/SKILL.md"]) {
+    for (const path of ["dist/index.js", "dist/session.js", "dist/spec.js", ".agents/plugins/marketplace.json", ".codex/agents/architect.toml", "plugins/muaddib/plugin.json", "plugins/muaddib/skills/muaddib-feature/SKILL.md", "plugins/muaddib/skills/architecture-decisions/SKILL.md", "plugins/muaddib/skills/architecture-decisions/references/decision-prompts.md", "plugins/muaddib/skills/domain-modeling/SKILL.md", "plugins/muaddib/skills/domain-modeling/references/modeling-prompts.md", "plugins/muaddib/skills/software-design/SKILL.md", "plugins/muaddib/skills/software-design/references/data-and-algorithms.md", "plugins/muaddib/skills/technical-specification/SKILL.md"]) {
       assert.ok(files.has(path), `Package is missing ${path}`);
     }
   } finally {
