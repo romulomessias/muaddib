@@ -1,14 +1,34 @@
 #!/usr/bin/env node
-import { readFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { copyFile, mkdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { architectSpec } from "./spec.js";
 import { assertProjectDirectory, createSession, decideSession, listSessions, loadSession, reviseSession, setProgress } from "./session.js";
 
 async function main() {
   const args = process.argv.slice(2);
-  const usage = "Usage: muaddib record-spec <project> <feature-id> <spec.json> | revise-spec <project> <feature-id> <spec.json> <base-spec-hash> <base-version-id> | list <project> | status <project> <feature-id> | approve <project> <feature-id> <spec-hash> <version-id> | request-changes <project> <feature-id> <spec-hash> <version-id> <feedback> | progress <project> <feature-id> <not_started|in_progress|completed>";
+  const usage = "Usage: muaddib setup | record-spec <project> <feature-id> <spec.json> | revise-spec <project> <feature-id> <spec.json> <base-spec-hash> <base-version-id> | list <project> | status <project> <feature-id> | approve <project> <feature-id> <spec-hash> <version-id> | request-changes <project> <feature-id> <spec-hash> <version-id> <feedback> | progress <project> <feature-id> <not_started|in_progress|completed>";
   if (args.length === 0 || (args.length === 1 && args[0] === "--help")) {
     console.log(usage);
+    return;
+  }
+  if (args[0] === "setup") {
+    if (args.length !== 1) throw new Error(usage);
+    const source = fileURLToPath(new URL("../.codex/agents/architect.toml", import.meta.url));
+    const agents = resolve(".codex", "agents");
+    const target = resolve(agents, "architect.toml");
+    await mkdir(agents, { recursive: true });
+    try {
+      await copyFile(source, target, constants.COPYFILE_EXCL);
+      console.log("Installed the Muad’Dib Architect for this project.");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      if (!(await readFile(source)).equals(await readFile(target))) {
+        throw new Error(`An Architect already exists at ${target}. Compare it with ${source} before updating it.`);
+      }
+      console.log("The Muad’Dib Architect is already installed for this project.");
+    }
     return;
   }
   const [command, directory, featureId, value] = args;

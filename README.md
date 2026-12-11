@@ -22,14 +22,26 @@ yarn typecheck
 
 ## Codex workflow
 
-Register this repository as a local Codex marketplace and install the plugin:
+Build and pack Muad’Dib, then install the package independently of this checkout:
 
 ```sh
-codex plugin marketplace add /absolute/path/to/muaddib
-codex plugin add muaddib@local
+yarn build
+npm pack
+npm install --global ./muaddib-0.1.0.tgz
+codex plugin marketplace add "$(npm root --global)/muaddib"
+codex plugin add muaddib@sf
 ```
 
-After building, run `npm link` from this repository to make the `muaddib` command available, then start a new Codex session. Native Architect definitions must also be available in the target project.
+In each project where you want to use Muad’Dib, run `muaddib setup` from the project root and start a new trusted Codex session. Setup installs the Architect without changing the project’s skills or configuration. If the project already has a different `.codex/agents/architect.toml`, setup leaves it unchanged and reports the conflict.
+
+To update Muad’Dib, build and install the new package, then refresh the plugin:
+
+```sh
+codex plugin remove muaddib@sf
+codex plugin add muaddib@sf
+```
+
+Run `muaddib setup` again in each project. If the bundled Architect differs from the project’s copy, compare the files and update the project’s copy explicitly after reviewing it. Start a new Codex session after the update.
 
 Muad’Dib stores feature sessions in `.muaddib` inside an existing project directory.
 
