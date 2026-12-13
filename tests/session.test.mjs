@@ -18,12 +18,12 @@ test("decisions survive reload and protect the saved specification", async () =>
     await assert.rejects(createSession(project, "task", { summary: "Overwrite" }), /EEXIST/);
     const original = await loadSession(project, "task");
     for (const feedback of ["", "  "]) {
-      await assert.rejects(decide(project, "task", "changes_requested", feedback), /Feedback is required/);
+      await assert.rejects(decide(project, "task", "changes_requested", feedback), /Invalid workflow transition/);
       assert.deepEqual(await loadSession(project, "task"), original);
     }
     await decide(project, "task", "approved", "");
     assert.equal((await loadSession(project, "task")).phase, "approved");
-    await assert.rejects(decide(project, "task", "approved", ""), /already/);
+    await assert.rejects(decide(project, "task", "approved", ""), /Invalid workflow transition/);
     const path = join(project, ".muaddib", "sessions", "task.json");
     const edited = JSON.parse(await readFile(path, "utf8"));
     edited.spec.summary = "Altered";
@@ -52,7 +52,7 @@ test("features have independent approvals and progress", async () => {
   try {
     await Promise.all(["first", "second"].map(id => createSession(project, id, { summary: id })));
     await assert.rejects(createSession(project, "../escape", {}), /Invalid feature ID/);
-    await assert.rejects(setProgress(project, "first", "in_progress"), /approved/);
+    await assert.rejects(setProgress(project, "first", "in_progress"), /Invalid workflow transition/);
     await Promise.all([
       decide(project, "first", "approved", ""),
       decide(project, "second", "changes_requested", "Clarify")
@@ -71,14 +71,14 @@ test("revisions preserve decisions and require approval again", async () => {
   try {
     await createSession(project, "task", { summary: "Original" });
     await decide(project, "task", "changes_requested", "Clarify");
-    await assert.rejects(revise(project, "task", { summary: "Original" }), /unchanged/);
+    await assert.rejects(revise(project, "task", { summary: "Original" }), /Invalid workflow transition/);
     await revise(project, "task", { summary: "Revised" });
     let session = await loadSession(project, "task");
     assert.equal(session.phase, "awaiting_approval");
     assert.equal(session.feedback, "");
     assert.equal(session.previousVersions[0].feedback, "Clarify");
     assert.deepEqual(session.previousVersions[0].spec, { summary: "Original" });
-    await assert.rejects(setProgress(project, "task", "in_progress"), /approved/);
+    await assert.rejects(setProgress(project, "task", "in_progress"), /Invalid workflow transition/);
     await decide(project, "task", "approved", "");
     await revise(project, "task", { summary: "Revised again" });
     session = await loadSession(project, "task");
@@ -86,7 +86,7 @@ test("revisions preserve decisions and require approval again", async () => {
     assert.equal(session.previousVersions[1].phase, "approved");
     await decide(project, "task", "approved", "");
     await setProgress(project, "task", "in_progress");
-    await assert.rejects(revise(project, "task", { summary: "Too late" }), /implementation has started/);
+    await assert.rejects(revise(project, "task", { summary: "Too late" }), /Invalid workflow transition/);
     assert.equal((await loadSession(project, "task")).spec.summary, "Revised again");
   } finally {
     await rm(project, { recursive: true, force: true });
@@ -121,11 +121,11 @@ test("progress cannot reset after starting, and completed work can be reopened",
     await decide(project, "task", "approved", "");
     await setProgress(project, "task", "in_progress");
     await setProgress(project, "task", "in_progress");
-    await assert.rejects(setProgress(project, "task", "not_started"), /Cannot reset/);
-    await assert.rejects(revise(project, "task", { summary: "Changed" }), /implementation has started/);
+    await assert.rejects(setProgress(project, "task", "not_started"), /Invalid workflow transition/);
+    await assert.rejects(revise(project, "task", { summary: "Changed" }), /Invalid workflow transition/);
     await setProgress(project, "task", "completed");
     await setProgress(project, "task", "completed");
-    await assert.rejects(setProgress(project, "task", "not_started"), /Cannot reset/);
+    await assert.rejects(setProgress(project, "task", "not_started"), /Invalid workflow transition/);
     await setProgress(project, "task", "in_progress");
     assert.equal((await loadSession(project, "task")).implementationProgress, "in_progress");
     await createSession(project, "direct", { summary: "Other" });
@@ -199,10 +199,10 @@ test("decisions reject a stale presented specification", async () => {
     await revise(project, "task", { summary: "Revised" });
     const revised = await loadSession(project, "task");
     for (const [decision, feedback] of [["approved", ""], ["changes_requested", "Clarify"]]) {
-      await assert.rejects(decideSession(project, "task", decision, feedback, original.specHash, original.versionId), /changed since it was presented/);
+      await assert.rejects(decideSession(project, "task", decision, feedback, original.specHash, original.versionId), /Invalid workflow transition/);
       assert.deepEqual(await loadSession(project, "task"), revised);
     }
-    await assert.rejects(decideSession(project, "task", "approved", ""), /changed since it was presented/);
+    await assert.rejects(decideSession(project, "task", "approved", ""), /Invalid workflow transition/);
     await decideSession(project, "task", "changes_requested", "Clarify", revised.specHash, revised.versionId);
     assert.equal((await loadSession(project, "task")).phase, "changes_requested");
   } finally {
@@ -223,7 +223,7 @@ test("approved specifications accept change requests only before implementation"
     assert.equal(requested.feedback, "Clarify");
     assert.equal(requested.previousVersions[0].phase, "approved");
     assert.equal(requested.previousVersions[0].specHash, approved.specHash);
-    await assert.rejects(setProgress(project, "task", "in_progress"), /approved/);
+    await assert.rejects(setProgress(project, "task", "in_progress"), /Invalid workflow transition/);
     await reviseSession(project, "task", { summary: "Revised" }, approved.specHash, approved.versionId);
     const revised = await loadSession(project, "task");
     assert.equal(revised.phase, "awaiting_approval");
@@ -231,7 +231,7 @@ test("approved specifications accept change requests only before implementation"
     await decide(project, "task", "approved", "");
     await setProgress(project, "task", "in_progress");
     const started = await loadSession(project, "task");
-    await assert.rejects(decideSession(project, "task", "changes_requested", "Revise", started.specHash, started.versionId), /implementation has started/);
+    await assert.rejects(decideSession(project, "task", "changes_requested", "Revise", started.specHash, started.versionId), /Invalid workflow transition/);
     assert.deepEqual(await loadSession(project, "task"), started);
   } finally {
     await rm(project, { recursive: true, force: true });
@@ -246,7 +246,7 @@ test("stale Architect revisions cannot replace a newer approved specification", 
     await reviseSession(project, "task", { summary: "Newer" }, old.specHash, old.versionId);
     await decide(project, "task", "approved", "");
     const approved = await loadSession(project, "task");
-    await assert.rejects(reviseSession(project, "task", { summary: "Stale" }, old.specHash, old.versionId), /changed since the revision began/);
+    await assert.rejects(reviseSession(project, "task", { summary: "Stale" }, old.specHash, old.versionId), /Invalid workflow transition/);
     assert.deepEqual(await loadSession(project, "task"), approved);
   } finally {
     await rm(project, { recursive: true, force: true });
@@ -267,10 +267,10 @@ test("reverted content is a new version and rejects stale decisions and revision
     assert.equal(reverted.specHash, first.specHash);
     assert.notEqual(reverted.versionId, first.versionId);
     for (const [decision, feedback] of [["approved", ""], ["changes_requested", "Clarify"]]) {
-      await assert.rejects(decideSession(project, "task", decision, feedback, first.specHash, first.versionId), /changed since it was presented/);
+      await assert.rejects(decideSession(project, "task", decision, feedback, first.specHash, first.versionId), /Invalid workflow transition/);
       assert.deepEqual(await loadSession(project, "task"), reverted);
     }
-    await assert.rejects(reviseSession(project, "task", { summary: "Stale" }, first.specHash, first.versionId), /changed since the revision began/);
+    await assert.rejects(reviseSession(project, "task", { summary: "Stale" }, first.specHash, first.versionId), /Invalid workflow transition/);
     assert.deepEqual(await loadSession(project, "task"), reverted);
     await decideSession(project, "task", "approved", "", reverted.specHash, reverted.versionId);
     assert.equal((await loadSession(project, "task")).phase, "approved");
