@@ -1,0 +1,18 @@
+# Changelog
+
+## [0.2.0](https://github.com/romulomessias/muaddib/compare/v0.1.0...v0.2.0) (2026-12-13)
+
+
+### Features
+
+* add architect core engineering skills ([#8](https://github.com/romulomessias/muaddib/issues/8)) ([637b2e7](https://github.com/romulomessias/muaddib/commit/637b2e73e811bef14912757475e75c951f3f7bd5))
+* bind decisions to specification versions ([#4](https://github.com/romulomessias/muaddib/issues/4)) ([2a22b84](https://github.com/romulomessias/muaddib/commit/2a22b84e97f9ffa75a97baf962af66a44b5eccb9))
+* consolidate codex workflow ([#1](https://github.com/romulomessias/muaddib/issues/1)) ([7dfd6ef](https://github.com/romulomessias/muaddib/commit/7dfd6ef550e4ae4b3371b9cca6689d90b33f9591))
+* consolidate deterministic workflow execution ([#11](https://github.com/romulomessias/muaddib/issues/11)) ([4efefc8](https://github.com/romulomessias/muaddib/commit/4efefc88a4cbdfd0f87eabc0898d4ec673a0da57))
+* consolidate feature session lifecycle ([#3](https://github.com/romulomessias/muaddib/issues/3)) ([b09cab5](https://github.com/romulomessias/muaddib/commit/b09cab5d049c492185b1ef480e572c9619787f33))
+* enable reusable project installation ([#6](https://github.com/romulomessias/muaddib/issues/6)) ([9e5913a](https://github.com/romulomessias/muaddib/commit/9e5913aebcd79a35594348ed7ed46d94ce64fce6))
+* focus architect context handoffs ([#10](https://github.com/romulomessias/muaddib/issues/10)) ([98e42e7](https://github.com/romulomessias/muaddib/commit/98e42e77058e2d0fe900ad0ab780278652dcc37f))
+* formalize specification contract ([#2](https://github.com/romulomessias/muaddib/issues/2)) ([21beb1a](https://github.com/romulomessias/muaddib/commit/21beb1af4e31f199be9db04f424ac3ff8276a253))
+* show specification workflow progress ([#5](https://github.com/romulomessias/muaddib/issues/5)) ([af7e558](https://github.com/romulomessias/muaddib/commit/af7e558b89459314c0fe5d5b2d7e79b048fad8bb))
+* support project skills in architect ([#7](https://github.com/romulomessias/muaddib/issues/7)) ([d69a9ce](https://github.com/romulomessias/muaddib/commit/d69a9cea55b3ff1779e1bfee0082c0ca85d7e508))
+* use xstate for specification workflow ([#9](https://github.com/romulomessias/muaddib/issues/9)) ([ffb91b1](https://github.com/romulomessias/muaddib/commit/ffb91b11b94b5961d91142ec59f779e41d8d8715))
