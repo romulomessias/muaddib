@@ -10,10 +10,15 @@ import { nextAction } from "./workflow.js";
 
 const withNextAction = (session: Session) => ({ ...session, nextAction: nextAction(session) });
 
+const specificationCommands: Record<string, { argumentCount: number; requiresBaseVersion: boolean }> = {
+  "record-spec": { argumentCount: 4, requiresBaseVersion: false },
+  "revise-spec": { argumentCount: 6, requiresBaseVersion: true },
+};
+
 const isSpecificationCommand = (command: string | undefined, args: string[]) => {
-  if (command === "record-spec") return args.length === 4;
-  if (command === "revise-spec") return args.length === 6 && !!args[4] && !!args[5];
-  return false;
+  const config = command ? specificationCommands[command] : undefined;
+  if (!config || args.length !== config.argumentCount) return false;
+  return !config.requiresBaseVersion || (!!args[4] && !!args[5]);
 };
 
 async function main() {
