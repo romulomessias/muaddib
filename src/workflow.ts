@@ -12,18 +12,68 @@ const fingerprint = (spec: unknown) => createHash("sha256").update(JSON.stringif
 const matches = (session: Session, event: {hash: string; version: string}) => session.specHash === event.hash && session.versionId === event.version;
 const previous = (session: Session) => ({ phase: session.phase, spec: session.spec, specHash: session.specHash, versionId: session.versionId, feedback: session.feedback });
 
+type WorkflowArgs = { context: Session; event: Event };
+
+const canDecide = ({ context, event }: WorkflowArgs) => {
+  if (event.type !== "APPROVE" && event.type !== "REQUEST_CHANGES") return false;
+  if (!matches(context, event)) return false;
+  if (event.type === "APPROVE") return true;
+  return !!event.feedback.trim() && (context.phase !== "approved" || context.implementationProgress === "not_started");
+};
+
+const canRevise = ({ context, event }: WorkflowArgs) =>
+  event.type === "REVISE" &&
+  matches(context, event) &&
+  context.implementationProgress === "not_started" &&
+  fingerprint(event.spec) !== context.specHash;
+
+const canUpdateProgress = ({ context, event }: WorkflowArgs) => {
+  if (event.type !== "PROGRESS") return false;
+  if (context.phase !== "approved" && event.progress !== "not_started") return false;
+  return context.implementationProgress === "not_started" || event.progress !== "not_started";
+};
+
+const approve = ({ context, event }: WorkflowArgs): Session =>
+  event.type === "APPROVE" ? { ...context, phase: "approved", feedback: event.feedback } : context;
+
+const requestChanges = ({ context, event }: WorkflowArgs): Session => {
+  if (event.type !== "REQUEST_CHANGES") return context;
+  return {
+    ...context,
+    phase: "changes_requested",
+    feedback: event.feedback,
+    ...(context.phase === "approved" ? { previousVersions: [...(context.previousVersions ?? []), previous(context)] } : {}),
+  };
+};
+
+const revise = ({ context, event }: WorkflowArgs): Session => {
+  if (event.type !== "REVISE") return context;
+  return {
+    ...context,
+    phase: "awaiting_approval",
+    spec: event.spec,
+    specHash: fingerprint(event.spec),
+    versionId: randomUUID(),
+    feedback: "",
+    previousVersions: [...(context.previousVersions ?? []), previous(context)],
+  };
+};
+
+const updateProgress = ({ context, event }: WorkflowArgs): Session =>
+  event.type === "PROGRESS" ? { ...context, implementationProgress: event.progress } : context;
+
 const machine = setup({
   types: {} as { context: Session; input: Session; events: Event },
   guards: {
-    decision: ({context, event}) => (event.type === "APPROVE" || event.type === "REQUEST_CHANGES") && matches(context, event) && (event.type !== "REQUEST_CHANGES" || (!!event.feedback.trim() && (context.phase !== "approved" || context.implementationProgress === "not_started"))),
-    revise: ({context, event}) => event.type === "REVISE" && matches(context, event) && context.implementationProgress === "not_started" && fingerprint(event.spec) !== context.specHash,
-    progress: ({context, event}) => event.type === "PROGRESS" && (context.phase === "approved" || event.progress === "not_started") && !(context.implementationProgress !== "not_started" && event.progress === "not_started"),
+    decision: canDecide,
+    revise: canRevise,
+    progress: canUpdateProgress,
   },
   actions: {
-    approve: assign(({context, event}) => event.type === "APPROVE" ? {...context, phase: "approved" as const, feedback: event.feedback} : context),
-    requestChanges: assign(({context, event}) => event.type === "REQUEST_CHANGES" ? {...context, phase: "changes_requested" as const, feedback: event.feedback, ...(context.phase === "approved" ? {previousVersions: [...(context.previousVersions ?? []), previous(context)]} : {})} : context),
-    revise: assign(({context, event}) => event.type === "REVISE" ? {...context, phase: "awaiting_approval" as const, spec: event.spec, specHash: fingerprint(event.spec), versionId: randomUUID(), feedback: "", previousVersions: [...(context.previousVersions ?? []), previous(context)]} : context),
-    progress: assign(({context, event}) => event.type === "PROGRESS" ? {...context, implementationProgress: event.progress} : context),
+    approve: assign(approve),
+    requestChanges: assign(requestChanges),
+    revise: assign(revise),
+    progress: assign(updateProgress),
   },
 }).createMachine({
   id: "specification", initial: "awaiting_approval", context: ({input}) => input,
