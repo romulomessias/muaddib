@@ -23,6 +23,7 @@ Example while awaiting approval:
 
 ```markdown
 **Specification progress**
+
 - Specification: completed
 - Approval: active — waiting for your decision
 - Active stage: Approval; active agent: none
