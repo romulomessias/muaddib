@@ -26,8 +26,8 @@ Build and pack Muad’Dib, then install the package independently of this checko
 
 ```sh
 yarn build
-npm pack
-npm install --global ./muaddib-0.1.0.tgz
+archive=$(npm pack)
+npm install --global "./$archive"
 codex plugin marketplace add "$(npm root --global)/muaddib"
 codex plugin add muaddib@sf
 ```
@@ -60,3 +60,10 @@ When recording or revising a specification, present its `specHash` and `versionI
 To save an Architect revision, run `muaddib revise-spec <project> <feature-id> <spec.json> <base-spec-hash> <base-version-id>` using the fingerprint and version ID of the specification provided to the Architect. If the base changed, the command rejects the stale revision.
 
 Use `muaddib resume <project> <feature-id>` to resume one feature: it returns `null` when absent, or the validated session with `nextAction` and `presentation`. Invalid or tampered sessions fail. Presentation describes saved specification and approval stages, implementation progress, and feedback; live agent activity and failures remain the client's responsibility. Mutation output is the state committed by that command. These derived fields are not saved in session JSON.
+
+## Releases
+
+Release Please uses Conventional Commits on `main` to open a release pull request that updates `CHANGELOG.md`, the npm package version, and the bundled Codex plugin version. Merging that pull request creates a GitHub release and a `vX.Y.Z` tag. Build and pack the tagged checkout using the commands above to install that release.
+
+In the repository's **Settings → Actions → General**, enable **Allow GitHub Actions to create and approve pull requests** so the workflow can open release pull requests with the built-in token.
+If GitHub queues checks for a release pull request, select **Approve workflows to run** on the pull request. [GitHub token behavior](https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs)
