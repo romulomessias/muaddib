@@ -10,7 +10,13 @@ type Event =
 
 const fingerprint = (spec: unknown) => createHash("sha256").update(JSON.stringify(spec)).digest("hex");
 const matches = (session: Session, event: {hash: string; version: string}) => session.specHash === event.hash && session.versionId === event.version;
-const previous = (session: Session) => ({ phase: session.phase, spec: session.spec, specHash: session.specHash, versionId: session.versionId, feedback: session.feedback });
+const previous = (session: Session) => ({
+  phase: session.phase,
+  spec: session.spec,
+  specHash: session.specHash,
+  versionId: session.versionId,
+  feedback: session.feedback,
+});
 
 type WorkflowArgs = { context: Session; event: Event };
 
@@ -76,12 +82,26 @@ const machine = setup({
     progress: assign(updateProgress),
   },
 }).createMachine({
-  id: "specification", initial: "awaiting_approval", context: ({input}) => input,
-  on: { REVISE: {target: ".awaiting_approval", guard: "revise", actions: "revise"}, PROGRESS: {guard: "progress", actions: "progress"} },
+  id: "specification",
+  initial: "awaiting_approval",
+  context: ({ input }) => input,
+  on: {
+    REVISE: { target: ".awaiting_approval", guard: "revise", actions: "revise" },
+    PROGRESS: { guard: "progress", actions: "progress" },
+  },
   states: {
-    awaiting_approval: {meta: {nextAction: "await_user_decision"}, on: { APPROVE: {target: "approved", guard: "decision", actions: "approve"}, REQUEST_CHANGES: {target: "changes_requested", guard: "decision", actions: "requestChanges"} }},
-    changes_requested: {meta: {nextAction: "delegate_revision_to_architect"}},
-    approved: {meta: {nextAction: "complete"}, on: { REQUEST_CHANGES: {target: "changes_requested", guard: "decision", actions: "requestChanges"} }},
+    awaiting_approval: {
+      meta: { nextAction: "await_user_decision" },
+      on: {
+        APPROVE: { target: "approved", guard: "decision", actions: "approve" },
+        REQUEST_CHANGES: { target: "changes_requested", guard: "decision", actions: "requestChanges" },
+      },
+    },
+    changes_requested: { meta: { nextAction: "delegate_revision_to_architect" } },
+    approved: {
+      meta: { nextAction: "complete" },
+      on: { REQUEST_CHANGES: { target: "changes_requested", guard: "decision", actions: "requestChanges" } },
+    },
   },
 });
 

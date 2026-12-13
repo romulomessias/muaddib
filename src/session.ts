@@ -26,7 +26,15 @@ const pathFor = (directory: string, featureId: string) => join(folderFor(directo
 export async function createSession(directory: string, featureId: string, spec: unknown) {
   const path = pathFor(directory, featureId);
   await mkdir(folderFor(directory), { recursive: true });
-  const session = { featureId, phase: "awaiting_approval", implementationProgress: "not_started", spec, specHash: fingerprint(spec), versionId: randomUUID(), feedback: "" };
+  const session = {
+    featureId,
+    phase: "awaiting_approval",
+    implementationProgress: "not_started",
+    spec,
+    specHash: fingerprint(spec),
+    versionId: randomUUID(),
+    feedback: "",
+  };
   const temp = path + `.${randomUUID()}.tmp`;
   try {
     await writeFile(temp, JSON.stringify(session, null, 2) + "\n", { flag: "wx" });
@@ -87,11 +95,22 @@ async function updateSession(directory: string, featureId: string, change: (sess
 }
 
 export async function decideSession(directory: string, featureId: string, decision: "approved" | "changes_requested", feedback: string, expectedSpecHash: string, expectedVersionId: string) {
-  await updateSession(directory, featureId, session => transition(session, { type: decision === "approved" ? "APPROVE" : "REQUEST_CHANGES", hash: expectedSpecHash, version: expectedVersionId, feedback }));
+  const type = decision === "approved" ? "APPROVE" : "REQUEST_CHANGES";
+  await updateSession(directory, featureId, session => transition(session, {
+    type,
+    hash: expectedSpecHash,
+    version: expectedVersionId,
+    feedback,
+  }));
 }
 
 export async function reviseSession(directory: string, featureId: string, spec: unknown, expectedSpecHash: string, expectedVersionId: string) {
-  await updateSession(directory, featureId, session => transition(session, { type: "REVISE", hash: expectedSpecHash, version: expectedVersionId, spec }));
+  await updateSession(directory, featureId, session => transition(session, {
+    type: "REVISE",
+    hash: expectedSpecHash,
+    version: expectedVersionId,
+    spec,
+  }));
 }
 
 export async function setProgress(directory: string, featureId: string, progress: Session["implementationProgress"]) {

@@ -10,6 +10,12 @@ import { nextAction } from "./workflow.js";
 
 const withNextAction = (session: Session) => ({ ...session, nextAction: nextAction(session) });
 
+const isSpecificationCommand = (command: string | undefined, args: string[]) => {
+  if (command === "record-spec") return args.length === 4;
+  if (command === "revise-spec") return args.length === 6 && !!args[4] && !!args[5];
+  return false;
+};
+
 async function main() {
   const args = process.argv.slice(2);
   const usage = "Usage: muaddib setup | record-spec <project> <feature-id> <spec.json> | revise-spec <project> <feature-id> <spec.json> <base-spec-hash> <base-version-id> | list <project> | status <project> <feature-id> | approve <project> <feature-id> <spec-hash> <version-id> | request-changes <project> <feature-id> <spec-hash> <version-id> <feedback> | progress <project> <feature-id> <not_started|in_progress|completed>";
@@ -37,7 +43,7 @@ async function main() {
   }
   const [command, directory, featureId, value] = args;
   if (directory) await assertProjectDirectory(resolve(directory));
-  if (directory && featureId && value && ((command === "record-spec" && args.length === 4) || (command === "revise-spec" && args.length === 6 && args[4] && args[5]))) {
+  if (directory && featureId && value && isSpecificationCommand(command, args)) {
     const spec = architectSpec.parse(JSON.parse(await readFile(value, "utf8")));
     if (command === "record-spec") await createSession(resolve(directory), featureId, spec);
     else await reviseSession(resolve(directory), featureId, spec, args[4]!, args[5]!);
