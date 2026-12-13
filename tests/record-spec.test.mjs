@@ -361,3 +361,64 @@ test("CLI rejects an old version even if the specification returns to identical 
     await rm(project, { recursive: true, force: true })
   }
 })
+
+test("targeted resume distinguishes absence from invalid sessions and preserves presentation", async () => {
+  const project = await mkdtemp(join(tmpdir(), "muaddib-find-"))
+  const input = join(project, "spec.json")
+  const run = (...args) =>
+    JSON.parse(
+      execFileSync(process.execPath, ["dist/index.js", ...args], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      }),
+    )
+  try {
+    assert.equal(run("resume", project, "task"), null)
+    assert.throws(() => run("resume", project, "../bad"))
+    assert.throws(() => run("resume", join(project, "missing"), "task"))
+    await writeFile(
+      input,
+      JSON.stringify({
+        summary: "Original",
+        requirements: ["One"],
+        implementationSteps: ["Two"],
+        acceptanceCriteria: ["Three"],
+      }),
+    )
+    const original = run("record-spec", project, "task", input)
+    assert.deepEqual(original.presentation, {
+      specification: "completed",
+      approval: "active",
+      activeStage: "approval",
+      implementation: "not_started",
+      feedback: "",
+    })
+    assert.deepEqual(run("resume", project, "task"), original)
+    const requested = run(
+      "request-changes",
+      project,
+      "task",
+      ...tokens(original),
+      "Clarify",
+    )
+    assert.deepEqual(requested.presentation, {
+      specification: "pending",
+      approval: "pending",
+      activeStage: null,
+      implementation: "not_started",
+      feedback: "Clarify",
+    })
+    assert.deepEqual(run("resume", project, "task"), requested)
+    assert.throws(() => run("approve", project, "task", ...tokens(original)))
+    const path = join(project, ".muaddib", "sessions", "task.json")
+    const saved = JSON.parse(await readFile(path, "utf8"))
+    assert.equal("presentation" in saved, false)
+    saved.spec.summary = "tampered"
+    await writeFile(path, JSON.stringify(saved))
+    assert.throws(() => run("resume", project, "task"), /spec changed/)
+    await writeFile(path, "{")
+    assert.throws(() => run("resume", project, "task"))
+  } finally {
+    await rm(project, { recursive: true, force: true })
+  }
+})

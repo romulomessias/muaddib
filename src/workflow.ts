@@ -181,3 +181,29 @@ export function nextAction(session: Session) {
   }
   return action
 }
+
+// Only persisted state belongs here; live agent activity and failures belong to the client.
+export function presentation(session: Session) {
+  const stages = {
+    awaiting_approval: {
+      specification: "completed",
+      approval: "active",
+      activeStage: "approval",
+    },
+    changes_requested: {
+      specification: "pending",
+      approval: "pending",
+      activeStage: null,
+    },
+    approved: {
+      specification: "completed",
+      approval: "completed",
+      activeStage: null,
+    },
+  } as const
+  return {
+    ...stages[session.phase],
+    implementation: session.implementationProgress,
+    feedback: session.feedback,
+  }
+}

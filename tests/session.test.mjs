@@ -514,3 +514,26 @@ test("a session missing its required version is rejected without changing its fi
     await rm(project, { recursive: true, force: true })
   }
 })
+
+test("mutation returns its committed snapshot even after a subsequent update", async () => {
+  const project = await mkdtemp(join(tmpdir(), "muaddib-result-"))
+  try {
+    const created = await createSession(project, "task", {
+      summary: "Original",
+    })
+    const approved = await decideSession(
+      project,
+      "task",
+      "approved",
+      "",
+      created.specHash,
+      created.versionId,
+    )
+    const progressed = await setProgress(project, "task", "in_progress")
+    assert.equal(approved.implementationProgress, "not_started")
+    assert.equal(progressed.implementationProgress, "in_progress")
+    assert.deepEqual(progressed, await loadSession(project, "task"))
+  } finally {
+    await rm(project, { recursive: true, force: true })
+  }
+})

@@ -43,7 +43,7 @@ export async function createSession(
 ) {
   const path = pathFor(directory, featureId)
   await mkdir(folderFor(directory), { recursive: true })
-  const session = {
+  const session = sessionSchema.parse({
     featureId,
     phase: "awaiting_approval",
     implementationProgress: "not_started",
@@ -51,15 +51,28 @@ export async function createSession(
     specHash: fingerprint(spec),
     versionId: randomUUID(),
     feedback: "",
-  }
+  })
   const temp = path + `.${randomUUID()}.tmp`
   try {
     await writeFile(temp, JSON.stringify(session, null, 2) + "\n", {
       flag: "wx",
     })
     await link(temp, path)
+    return session
   } finally {
     await rm(temp, { force: true })
+  }
+}
+
+export async function resumeSession(directory: string, featureId: string) {
+  await assertProjectDirectory(directory)
+  try {
+    return await loadSession(directory, featureId)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return null
+    }
+    throw error
   }
 }
 
@@ -138,6 +151,7 @@ async function updateSession(
         flag: "wx",
       })
       await rename(temp, path)
+      return next
     } finally {
       await rm(temp, { force: true })
     }
@@ -155,7 +169,7 @@ export async function decideSession(
   expectedVersionId: string,
 ) {
   const type = decision === "approved" ? "APPROVE" : "REQUEST_CHANGES"
-  await updateSession(directory, featureId, (session) =>
+  return updateSession(directory, featureId, (session) =>
     transition(session, {
       type,
       hash: expectedSpecHash,
@@ -172,7 +186,7 @@ export async function reviseSession(
   expectedSpecHash: string,
   expectedVersionId: string,
 ) {
-  await updateSession(directory, featureId, (session) =>
+  return updateSession(directory, featureId, (session) =>
     transition(session, {
       type: "REVISE",
       hash: expectedSpecHash,
@@ -187,7 +201,7 @@ export async function setProgress(
   featureId: string,
   progress: Session["implementationProgress"],
 ) {
-  await updateSession(directory, featureId, (session) =>
+  return updateSession(directory, featureId, (session) =>
     transition(session, { type: "PROGRESS", progress }),
   )
 }
