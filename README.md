@@ -47,6 +47,10 @@ Run `muaddib setup` again in each project. If the bundled Architect differs from
 
 Muad’Dib stores feature sessions in `.muaddib` inside an existing project directory.
 
+For development, run `yarn lint` and `yarn format:check` to check the code and formatting. Use `yarn lint:fix` and `yarn format` to apply automatic fixes. The build uses TypeScript 7; the TypeScript 6 compatibility package provides the API required by ESLint.
+
+Run `yarn fix` to apply automatic lint and formatting fixes, then validate lint, formatting, types and tests. Run `yarn check` to validate without modifying files; CI runs the same checks on pull requests and pushes to `main`.
+
 Session command output includes `nextAction`: `await_user_decision` means present the current specification for a decision, `delegate_revision_to_architect` means revise it using the saved feedback, and `complete` means the specification workflow is approved. The action is derived from the saved session and is not stored in the session file.
 
 Muad’Dib uses Node.js’s experimental built-in SQLite module to coordinate concurrent session updates and release locks after an interrupted process.
