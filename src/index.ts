@@ -17,9 +17,11 @@ const specificationCommands: Record<string, { argumentCount: number; requiresBas
 
 const isSpecificationCommand = (command: string | undefined, args: string[]) => {
   const config = command ? specificationCommands[command] : undefined;
-  return config
-    ? args.length === config.argumentCount && (!config.requiresBaseVersion || (!!args[4] && !!args[5]))
-    : false;
+  const [, , , , baseSpecHash, baseVersionId] = args;
+  const hasExpectedArgumentCount = config ? args.length === config.argumentCount : false;
+  const hasRequiredBaseVersion = config ? !config.requiresBaseVersion || (!!baseSpecHash && !!baseVersionId) : false;
+
+  return hasExpectedArgumentCount && hasRequiredBaseVersion;
 };
 
 async function main() {
