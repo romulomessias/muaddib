@@ -26,7 +26,7 @@ const pathFor = (directory: string, featureId: string) => join(folderFor(directo
 export async function createSession(directory: string, featureId: string, spec: unknown) {
   const path = pathFor(directory, featureId);
   await mkdir(folderFor(directory), { recursive: true });
-  const session = {
+  const session = sessionSchema.parse({
     featureId,
     phase: "awaiting_approval",
     implementationProgress: "not_started",
@@ -34,13 +34,23 @@ export async function createSession(directory: string, featureId: string, spec: 
     specHash: fingerprint(spec),
     versionId: randomUUID(),
     feedback: "",
-  };
+  });
   const temp = path + `.${randomUUID()}.tmp`;
   try {
     await writeFile(temp, JSON.stringify(session, null, 2) + "\n", { flag: "wx" });
     await link(temp, path);
+    return session;
   } finally {
     await rm(temp, { force: true });
+  }
+}
+
+export async function resumeSession(directory: string, featureId: string) {
+  await assertProjectDirectory(directory);
+  try { return await loadSession(directory, featureId); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
   }
 }
 
@@ -86,6 +96,7 @@ async function updateSession(directory: string, featureId: string, change: (sess
       const next = sessionSchema.parse(change(await loadSession(directory, featureId)));
       await writeFile(temp, JSON.stringify(next, null, 2) + "\n", { flag: "wx" });
       await rename(temp, path);
+      return next;
     } finally {
       await rm(temp, { force: true });
     }
@@ -96,7 +107,7 @@ async function updateSession(directory: string, featureId: string, change: (sess
 
 export async function decideSession(directory: string, featureId: string, decision: "approved" | "changes_requested", feedback: string, expectedSpecHash: string, expectedVersionId: string) {
   const type = decision === "approved" ? "APPROVE" : "REQUEST_CHANGES";
-  await updateSession(directory, featureId, session => transition(session, {
+  return updateSession(directory, featureId, session => transition(session, {
     type,
     hash: expectedSpecHash,
     version: expectedVersionId,
@@ -105,7 +116,7 @@ export async function decideSession(directory: string, featureId: string, decisi
 }
 
 export async function reviseSession(directory: string, featureId: string, spec: unknown, expectedSpecHash: string, expectedVersionId: string) {
-  await updateSession(directory, featureId, session => transition(session, {
+  return updateSession(directory, featureId, session => transition(session, {
     type: "REVISE",
     hash: expectedSpecHash,
     version: expectedVersionId,
@@ -114,5 +125,5 @@ export async function reviseSession(directory: string, featureId: string, spec: 
 }
 
 export async function setProgress(directory: string, featureId: string, progress: Session["implementationProgress"]) {
-  await updateSession(directory, featureId, session => transition(session, { type: "PROGRESS", progress }));
+  return updateSession(directory, featureId, session => transition(session, { type: "PROGRESS", progress }));
 }
