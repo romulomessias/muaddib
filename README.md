@@ -65,5 +65,6 @@ Use `muaddib resume <project> <feature-id>` to resume one feature: it returns `n
 
 Release Please uses Conventional Commits on `main` to open a release pull request that updates `CHANGELOG.md`, the npm package version, and the bundled Codex plugin version. Merging that pull request creates a GitHub release and a `vX.Y.Z` tag. Build and pack the tagged checkout using the commands above to install that release.
 
-In the repository's **Settings → Actions → General**, enable **Allow GitHub Actions to create and approve pull requests** so the workflow can open release pull requests with the built-in token.
-If GitHub queues checks for a release pull request, select **Approve workflows to run** on the pull request. [GitHub token behavior](https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs)
+Register a private [GitHub App](https://github.com/settings/apps/new) with webhooks disabled and **Read and write** repository permissions for **Contents**, **Issues**, and **Pull requests**. Install it on Muad’Dib only. In the repository’s **Settings → Secrets and variables → Actions**, add the app’s Client ID as the variable `RELEASE_PLEASE_APP_CLIENT_ID` and its generated private key as the secret `RELEASE_PLEASE_APP_PRIVATE_KEY`.
+
+Keep **Allow GitHub Actions to create and approve pull requests** disabled. The app opens the release pull request under its own identity. The `main` ruleset and `.github/CODEOWNERS` require code-owner approval for changes to the release manifest.
