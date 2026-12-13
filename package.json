@@ -48,6 +48,7 @@
   "files": [
     "dist",
     ".codex/agents/architect.toml",
+    ".codex/agents/designer.toml",
     ".agents/plugins/marketplace.json",
     "plugins/muaddib"
   ]

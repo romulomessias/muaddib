@@ -2,7 +2,7 @@
 
 Muad’Dib—“the one who points the way”—is a local-first, plugin-first software factory for orchestrating coding agents across personal projects. It guides work from design and technical planning through implementation and review, with the developer guiding key decisions.
 
-It currently supports local feature sessions, specification approvals, and a Codex workflow for working with the Architect.
+It supports local feature sessions, specification approvals, and Codex workflows for the Architect and Designer.
 
 ## Getting started
 
@@ -32,9 +32,11 @@ codex plugin marketplace add "$(npm root --global)/muaddib"
 codex plugin add muaddib@sf
 ```
 
-In each project where you want to use Muad’Dib, run `muaddib setup` from the project root and start a new trusted Codex session. Setup installs the Architect without changing the project’s skills or configuration. If the project already has a different `.codex/agents/architect.toml`, setup leaves it unchanged and reports the conflict.
+In each project where you want to use Muad’Dib, run `muaddib setup` from the project root and start a new trusted Codex session. Setup installs the Architect and Designer and preserves existing project skills, configuration, and customized agent files. If an agent file differs from the bundled version, setup reports the conflict.
 
 The Muad’Dib plugin provides core skills for technical specifications, architecture decisions, domain modeling and software design. The feature workflow asks the Architect to use the skills relevant to the task, alongside any project skills available in its Codex context. Project-specific technology and conventions remain in the project; projects without additional skills work normally.
+
+For standalone design, enable the [Pen.dev integration for Codex](https://docs.pen.dev/getting-started/installation#chatgpt-and-codex). Invoke `$muaddib-design` in the consuming project’s chat with the feature brief, target platform, and any existing design references. The native Designer uses the project’s visual conventions to explore two editable directions on named pages in one `.pen` file and presents them for selection.
 
 To update Muad’Dib, build and install the new package, then refresh the plugin:
 
@@ -43,7 +45,7 @@ codex plugin remove muaddib@sf
 codex plugin add muaddib@sf
 ```
 
-Run `muaddib setup` again in each project. If the bundled Architect differs from the project’s copy, compare the files and update the project’s copy explicitly after reviewing it. Start a new Codex session after the update.
+Run `muaddib setup` again in each project. If setup reports a conflict for either agent, compare the files and update the project’s copy explicitly after reviewing it. Start a new Codex session after the update.
 
 Muad’Dib stores feature sessions in `.muaddib` inside an existing project directory.
 

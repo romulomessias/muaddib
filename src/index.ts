@@ -59,28 +59,35 @@ async function main() {
     if (args.length !== 1) {
       throw new Error(usage)
     }
-    const source = fileURLToPath(
-      new URL("../.codex/agents/architect.toml", import.meta.url),
-    )
     const agents = resolve(".codex", "agents")
-    const target = resolve(agents, "architect.toml")
     await mkdir(agents, { recursive: true })
-    try {
-      await copyFile(source, target, constants.COPYFILE_EXCL)
-      console.log("Installed the Muad’Dib Architect for this project.")
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
-        throw error
-      }
-      if (!(await readFile(source)).equals(await readFile(target))) {
-        throw new Error(
-          `An Architect already exists at ${target}. Compare it with ${source} before updating it.`,
-          { cause: error },
-        )
-      }
-      console.log(
-        "The Muad’Dib Architect is already installed for this project.",
+    const conflicts: string[] = []
+    for (const agent of ["Architect", "Designer"]) {
+      const filename = `${agent.toLowerCase()}.toml`
+      const source = fileURLToPath(
+        new URL(`../.codex/agents/${filename}`, import.meta.url),
       )
+      const target = resolve(agents, filename)
+      try {
+        await copyFile(source, target, constants.COPYFILE_EXCL)
+        console.log(`Installed the Muad’Dib ${agent} for this project.`)
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+          throw error
+        }
+        if ((await readFile(source)).equals(await readFile(target))) {
+          console.log(
+            `The Muad’Dib ${agent} is already installed for this project.`,
+          )
+        } else {
+          conflicts.push(
+            `A project ${agent} already exists at ${target}. Compare it with ${source} before updating it.`,
+          )
+        }
+      }
+    }
+    if (conflicts.length > 0) {
+      throw new Error(conflicts.join("\n"))
     }
     return
   }
