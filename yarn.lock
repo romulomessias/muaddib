@@ -160,6 +160,7 @@ __metadata:
   dependencies:
     "@types/node": "npm:26.6.11"
     typescript: "npm:7.0.2"
+    xstate: "npm:^5.33.5"
     zod: "npm:4.6.7"
   bin:
     muaddib: ./dist/index.js
@@ -312,6 +313,13 @@ __metadata:
   version: 8.9.0
   resolution: "undici-types@npm:8.9.0"
   checksum: 10c0/51c712c20c087368f62c6fc0f2bc49fa76bfe5dec28ff01584bb677ff29b0622569783c02d43e151143808c48c0503f804093bd2c491b10f2a830138034cb451
+  languageName: node
+  linkType: hard
+
+"xstate@npm:^5.33.5":
+  version: 5.33.5
+  resolution: "xstate@npm:5.33.5"
+  checksum: 10c0/fbb84b2a7cd37084384456bb86259345f883957e1ca075b843a3ca971cd7b1d34e49a5a806411a606a8c336d0cd2ae22a45eed7a8654fc6398275539e20ba968
   languageName: node
   linkType: hard
 

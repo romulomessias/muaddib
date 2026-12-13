@@ -5,6 +5,10 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { architectSpec } from "./spec.js";
 import { assertProjectDirectory, createSession, decideSession, listSessions, loadSession, reviseSession, setProgress } from "./session.js";
+import type { Session } from "./session.js";
+import { nextAction } from "./workflow.js";
+
+const withNextAction = (session: Session) => ({ ...session, nextAction: nextAction(session) });
 
 async function main() {
   const args = process.argv.slice(2);
@@ -37,17 +41,17 @@ async function main() {
     const spec = architectSpec.parse(JSON.parse(await readFile(value, "utf8")));
     if (command === "record-spec") await createSession(resolve(directory), featureId, spec);
     else await reviseSession(resolve(directory), featureId, spec, args[4]!, args[5]!);
-    console.log(JSON.stringify(await loadSession(resolve(directory), featureId), null, 2));
+    console.log(JSON.stringify(withNextAction(await loadSession(resolve(directory), featureId)), null, 2));
     return;
   }
   if (directory && command === "list" && args.length === 2) {
-    console.log(JSON.stringify(await listSessions(resolve(directory)), null, 2));
+    console.log(JSON.stringify((await listSessions(resolve(directory))).map(withNextAction), null, 2));
     return;
   }
   if (!directory || !featureId) throw new Error(usage);
   const project = resolve(directory);
   if (command === "status" && args.length === 3) {
-    console.log(JSON.stringify(await loadSession(project, featureId), null, 2));
+    console.log(JSON.stringify(withNextAction(await loadSession(project, featureId)), null, 2));
     return;
   }
   if (command === "approve" && value && args[4] && args.length === 5) {
@@ -59,7 +63,7 @@ async function main() {
   } else {
     throw new Error(usage);
   }
-  console.log(JSON.stringify(await loadSession(project, featureId), null, 2));
+  console.log(JSON.stringify(withNextAction(await loadSession(project, featureId)), null, 2));
 }
 
 main().catch(error => {
