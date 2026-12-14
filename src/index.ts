@@ -3,6 +3,7 @@ import { constants } from "node:fs"
 import { copyFile, mkdir, readFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { readDesignSession, recordDesignEvent } from "./design-session.js"
 import { architectSpec } from "./spec.js"
 import {
   assertProjectDirectory,
@@ -50,7 +51,7 @@ const isSpecificationCommand = (
 async function main() {
   const args = process.argv.slice(2)
   const usage =
-    "Usage: muaddib setup | record-spec <project> <feature-id> <spec.json> | revise-spec <project> <feature-id> <spec.json> <base-spec-hash> <base-version-id> | list <project> | resume <project> <feature-id> | status <project> <feature-id> | approve <project> <feature-id> <spec-hash> <version-id> | request-changes <project> <feature-id> <spec-hash> <version-id> <feedback> | progress <project> <feature-id> <not_started|in_progress|completed>"
+    "Usage: muaddib setup | design <project> <feature-id> [event.json] | record-spec <project> <feature-id> <spec.json> | revise-spec <project> <feature-id> <spec.json> <base-spec-hash> <base-version-id> | list <project> | resume <project> <feature-id> | status <project> <feature-id> | approve <project> <feature-id> <spec-hash> <version-id> | request-changes <project> <feature-id> <spec-hash> <version-id> <feedback> | progress <project> <feature-id> <not_started|in_progress|completed>"
   if (args.length === 0 || (args.length === 1 && args[0] === "--help")) {
     console.log(usage)
     return
@@ -94,6 +95,21 @@ async function main() {
   const [command, directory, featureId, value] = args
   if (directory) {
     await assertProjectDirectory(resolve(directory))
+  }
+  if (command === "design") {
+    if (!directory || !featureId || args.length > 4) {
+      throw new Error(usage)
+    }
+    const project = resolve(directory)
+    const design = value
+      ? await recordDesignEvent(
+          project,
+          featureId,
+          JSON.parse(await readFile(value, "utf8")),
+        )
+      : await readDesignSession(project, featureId)
+    console.log(JSON.stringify(design, null, 2))
+    return
   }
   if (
     directory &&

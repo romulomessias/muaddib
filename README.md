@@ -36,9 +36,11 @@ In each project where you want to use Muad’Dib, run `muaddib setup` from the p
 
 The Muad’Dib plugin provides core skills for technical specifications, architecture decisions, domain modeling and software design. The feature workflow asks the Architect to use the skills relevant to the task, alongside any project skills available in its Codex context. Project-specific technology and conventions remain in the project; projects without additional skills work normally.
 
-For standalone design, enable the [Pen.dev integration for Codex](https://docs.pen.dev/getting-started/installation#chatgpt-and-codex). Invoke `$muaddib-design` in the consuming project’s chat with the feature brief, target platform, and any existing design references. The native Designer uses the project’s visual conventions to explore two editable directions on named pages in one `.pen` file and presents them for selection.
+For standalone design, enable the [Pen.dev integration for Codex](https://docs.pen.dev/getting-started/installation#chatgpt-and-codex). Invoke `$muaddib-design` in the consuming project’s chat with the feature brief, target platform, and any existing design references. The native Designer uses the project’s visual conventions to develop one editable design in a `.pen` file. Ask for variants when you want to compare alternatives.
 
 For projects without a formal design system, make [Impeccable](https://impeccable.style/docs/) available to the Designer. It guides the Designer in recovering conventions from existing UI or establishing foundations for a greenfield project. Greenfield work starts with a confirmed product brief and can use Impeccable’s workshop when the visual direction is open. If you already have a final feature design, provide the exact approved artifact and revision to go straight to Builder handoff.
+
+The Designer uses Impeccable’s static critique guidance or discloses a manual fallback. It revises the working design and preserves original screens and previously presented approval candidates. Approve the exact revision to create a Builder handoff that identifies the saved file, page, and frame when applicable. Run `muaddib design <project> <feature-id>` to inspect the saved review checkpoint, or invoke `$muaddib-design` with the same feature ID in a fresh chat to resume the review.
 
 To update Muad’Dib, build and install the new package, then refresh the plugin:
 
