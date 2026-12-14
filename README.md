@@ -38,6 +38,8 @@ The Muad’Dib plugin provides core skills for technical specifications, archite
 
 For standalone design, enable the [Pen.dev integration for Codex](https://docs.pen.dev/getting-started/installation#chatgpt-and-codex). Invoke `$muaddib-design` in the consuming project’s chat with the feature brief, target platform, and any existing design references. The native Designer uses the project’s visual conventions to explore two editable directions on named pages in one `.pen` file and presents them for selection.
 
+For projects without a formal design system, make [Impeccable](https://impeccable.style/docs/) available to the Designer. It guides the Designer in recovering conventions from existing UI or establishing foundations for a greenfield project. Greenfield work starts with a confirmed product brief and can use Impeccable’s workshop when the visual direction is open. If you already have a final feature design, provide the exact approved artifact and revision to go straight to Builder handoff.
+
 To update Muad’Dib, build and install the new package, then refresh the plugin:
 
 ```sh
@@ -66,6 +68,3 @@ Use `muaddib resume <project> <feature-id>` to resume one feature: it returns `n
 ## Releases
 
 Release Please uses Conventional Commits on `main` to open a release pull request that updates `CHANGELOG.md`, the npm package version, and the bundled Codex plugin version. Merging that pull request creates a GitHub release and a `vX.Y.Z` tag. Build and pack the tagged checkout using the commands above to install that release.
-
-In the repository's **Settings → Actions → General**, enable **Allow GitHub Actions to create and approve pull requests** so the workflow can open release pull requests with the built-in token.
-If GitHub queues checks for a release pull request, select **Approve workflows to run** on the pull request. [GitHub token behavior](https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs)
