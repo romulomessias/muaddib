@@ -87,6 +87,8 @@ test("package contains the executable, marketplace, skills and agents", async ()
       ".codex/agents/designer.toml",
       "plugins/muaddib/plugin.json",
       "plugins/muaddib/skills/muaddib-design/SKILL.md",
+      "plugins/muaddib/skills/muaddib-design-elyx/SKILL.md",
+      "plugins/muaddib/skills/muaddib-design-pen/SKILL.md",
       "plugins/muaddib/skills/muaddib-feature/SKILL.md",
       "plugins/muaddib/skills/architecture-decisions/SKILL.md",
       "plugins/muaddib/skills/architecture-decisions/references/decision-prompts.md",
