@@ -3,7 +3,13 @@ import { constants } from "node:fs"
 import { copyFile, mkdir, readFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { readDesignSession, recordDesignEvent } from "./design-session.js"
+import {
+  elyxProjectPath,
+  elyxScreenPath,
+  readDesignSession,
+  recordDesignEvent,
+} from "./design-session.js"
+import { fingerprintElyxScreen } from "./elyx-design.js"
 import { architectSpec } from "./spec.js"
 import {
   assertProjectDirectory,
@@ -51,7 +57,7 @@ const isSpecificationCommand = (
 async function main() {
   const args = process.argv.slice(2)
   const usage =
-    "Usage: muaddib setup | design <project> <feature-id> [event.json] | record-spec <project> <feature-id> <spec.json> | revise-spec <project> <feature-id> <spec.json> <base-spec-hash> <base-version-id> | list <project> | resume <project> <feature-id> | status <project> <feature-id> | approve <project> <feature-id> <spec-hash> <version-id> | request-changes <project> <feature-id> <spec-hash> <version-id> <feedback> | progress <project> <feature-id> <not_started|in_progress|completed>"
+    "Usage: muaddib setup | design <project> <feature-id> [event.json] | design-fingerprint <project> <elyx-project> <screen.elyx> <screen-ref> | record-spec <project> <feature-id> <spec.json> | revise-spec <project> <feature-id> <spec.json> <base-spec-hash> <base-version-id> | list <project> | resume <project> <feature-id> | status <project> <feature-id> | approve <project> <feature-id> <spec-hash> <version-id> | request-changes <project> <feature-id> <spec-hash> <version-id> <feedback> | progress <project> <feature-id> <not_started|in_progress|completed>"
   if (args.length === 0 || (args.length === 1 && args[0] === "--help")) {
     console.log(usage)
     return
@@ -95,6 +101,23 @@ async function main() {
   const [command, directory, featureId, value] = args
   if (directory) {
     await assertProjectDirectory(resolve(directory))
+  }
+  if (command === "design-fingerprint") {
+    const [, , elyxProject, screen, ref] = args
+    if (!directory || !ref || args.length !== 5) {
+      throw new Error(
+        "Usage: muaddib design-fingerprint <project> <elyx-project> <screen.elyx> <screen-ref>",
+      )
+    }
+    console.log(
+      await fingerprintElyxScreen(
+        resolve(directory),
+        elyxProjectPath.parse(elyxProject),
+        elyxScreenPath.parse(screen),
+        ref,
+      ),
+    )
+    return
   }
   if (command === "design") {
     if (!directory || !featureId || args.length > 4) {

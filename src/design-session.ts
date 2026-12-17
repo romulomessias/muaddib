@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { join, posix, win32 } from "node:path"
+import { inspectElyxScreen, fingerprintElyxScreen } from "./elyx-design.js"
 import { z } from "zod"
 import {
   createSessionFile,
@@ -19,8 +20,17 @@ const projectPath = text.refine(
   "Use a project-relative path.",
 )
 const penPath = projectPath.refine((path) => path.endsWith(".pen"))
+export const elyxProjectPath = z.union([z.literal("."), projectPath])
+export const elyxScreenPath = projectPath.refine((path) =>
+  path.endsWith(".elyx"),
+)
+const tool = z.enum(["elyx", "pen"])
 const fingerprint = z.string().regex(/^[a-f0-9]{64}$/)
-const page = z.strictObject({ id: text, name: text })
+const page = z.strictObject({
+  id: text,
+  name: text,
+  path: elyxScreenPath.optional(),
+})
 const directions = z.union([z.tuple([page]), z.tuple([page, page])])
 const review = z
   .strictObject({
@@ -38,6 +48,7 @@ const candidate = z.strictObject({
   frame: page.optional(),
   revalidates: z.uuid().optional(),
   fingerprint,
+  preview: projectPath.optional(),
   changes: text,
   review,
   revision: z.uuid(),
@@ -65,11 +76,17 @@ const decision = z.discriminatedUnion("decision", [
   }),
 ])
 const event = z.discriminatedUnion("type", [
-  z.strictObject({ type: z.literal("start"), brief: text }),
+  z.strictObject({
+    type: z.literal("start"),
+    brief: text,
+    tool: tool.optional(),
+  }),
+  z.strictObject({ type: z.literal("select_tool"), ...checkpoint, tool }),
   z.strictObject({
     type: z.literal("directions"),
     ...checkpoint,
-    path: penPath,
+    path: penPath.optional(),
+    elyxProject: elyxProjectPath.optional(),
     pages: directions,
     context: text,
   }),
@@ -99,6 +116,8 @@ const sessionSchema = z.strictObject({
   brief: text,
   context: text.optional(),
   path: penPath.optional(),
+  tool: tool.optional(),
+  elyxProject: elyxProjectPath.optional(),
   directionRounds: z.array(directions),
   choices: z.array(choice),
   revisions: z.array(candidate),
@@ -128,20 +147,41 @@ async function hashDesign(project: string, path: string) {
     .digest("hex")
 }
 
+const selectedTool = (session: DesignSession) =>
+  session.tool ?? (session.path ? "pen" : "elyx")
+
+async function revisionFingerprint(
+  project: string,
+  session: DesignSession,
+  target: Pick<z.infer<typeof candidate>, "page" | "preview">,
+) {
+  if (session.elyxProject && target.page.path) {
+    return fingerprintElyxScreen(
+      project,
+      session.elyxProject,
+      target.page.path,
+      target.page.id,
+      target.preview,
+    )
+  }
+  if (!session.path) {
+    throw new Error("A saved design file is required.")
+  }
+  return hashDesign(project, session.path)
+}
+
 async function artifactStatus(project: string, session: DesignSession) {
   const latest = session.revisions.at(-1)
-  if (!session.path || !latest) {
+  if (!latest) {
     return null
   }
   try {
-    return (await hashDesign(project, session.path)) === latest.fingerprint
+    return (await revisionFingerprint(project, session, latest)) ===
+      latest.fingerprint
       ? "verified"
       : "changed"
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code) {
-      return "unreadable"
-    }
-    throw error
+  } catch {
+    return "unreadable"
   }
 }
 
@@ -154,6 +194,7 @@ async function presentDesign(project: string, session: DesignSession) {
   ].includes(session.nextAction)
   return {
     ...session,
+    tool: selectedTool(session),
     nextAction:
       needsVerification && artifact !== "verified"
         ? "recover_revision"
@@ -189,6 +230,7 @@ export async function recordDesignEvent(
       checkpoint: randomUUID(),
       nextAction: "prepare_directions",
       brief: update.brief,
+      tool: update.tool ?? "elyx",
       directionRounds: [],
       choices: [],
       revisions: [],
@@ -213,36 +255,86 @@ export async function recordDesignEvent(
     ]
     const pageAlreadyUsed = (entry: z.infer<typeof page>) =>
       previousPages.some(
-        ({ id, name }) => id === entry.id || name === entry.name,
+        ({ id, name, path }) =>
+          id === entry.id ||
+          name === entry.name ||
+          (!!path && path === entry.path),
       )
     const next = { ...session, checkpoint: randomUUID() }
+    const nativeTool = selectedTool(session)
     switch (update.type) {
+      case "select_tool": {
+        if (session.path || session.elyxProject) {
+          if (update.tool !== nativeTool) {
+            throw new Error(
+              "Reopen the saved artifact with its native design tool.",
+            )
+          }
+          return session
+        }
+        return sessionSchema.parse({ ...next, tool: update.tool })
+      }
       case "directions": {
         if (stage !== "prepare_directions") {
           break
         }
+        if (nativeTool === "elyx") {
+          if (
+            !update.elyxProject ||
+            update.path ||
+            (session.elyxProject && session.elyxProject !== update.elyxProject)
+          ) {
+            throw new Error("Use the same Elyx project for all directions.")
+          }
+          for (const screen of update.pages) {
+            if (!screen.path) {
+              throw new Error("Record the saved .elyx file for each screen.")
+            }
+            await inspectElyxScreen(
+              project,
+              update.elyxProject,
+              screen.path,
+              screen.id,
+            )
+          }
+        } else {
+          if (
+            !update.path ||
+            update.elyxProject ||
+            update.pages.some(({ path }) => path)
+          ) {
+            throw new Error("Record the saved .pen file and its page IDs.")
+          }
+          await hashDesign(project, update.path)
+        }
         const [first, second] = update.pages
         const conflictsWithExisting = (entry: z.infer<typeof page>) =>
           previousPages.some(
-            ({ id, name }) =>
-              (id === entry.id || name === entry.name) &&
-              (id !== entry.id || name !== entry.name),
+            ({ id, name, path }) =>
+              (id === entry.id ||
+                name === entry.name ||
+                (!!path && path === entry.path)) &&
+              (id !== entry.id || name !== entry.name || path !== entry.path),
           )
         if (
           (session.path && session.path !== update.path) ||
           first.id === second?.id ||
           first.name === second?.name ||
+          (first.path && first.path === second?.path) ||
           update.pages.every(pageAlreadyUsed) ||
           update.pages.some(conflictsWithExisting)
         ) {
           throw new Error(
-            "Use distinct direction pages in the same design file and add at least one new page.",
+            nativeTool === "elyx"
+              ? "Use distinct direction screens and files and add at least one new screen."
+              : "Use distinct direction pages in the same design file and add at least one new page.",
           )
         }
-        await hashDesign(project, update.path)
         return sessionSchema.parse({
           ...next,
           path: update.path,
+          elyxProject: update.elyxProject,
+          tool: nativeTool,
           context: update.context,
           directionRounds: [...session.directionRounds, update.pages],
           nextAction: second ? "choose_direction" : "prepare_revision",
@@ -282,7 +374,7 @@ export async function recordDesignEvent(
       }
       case "candidate": {
         if (
-          !session.path ||
+          (!session.path && !session.elyxProject) ||
           stage === "choose_direction" ||
           stage === "prepare_directions"
         ) {
@@ -294,9 +386,25 @@ export async function recordDesignEvent(
         ) {
           break
         }
+        if (
+          nativeTool === "elyx"
+            ? !update.page.path ||
+              !!update.frame ||
+              !!update.revalidates ||
+              !update.preview ||
+              update.review.evidence !== "png"
+            : !!update.page.path || !!update.frame?.path
+        ) {
+          throw new Error(
+            "Record the native candidate target and review evidence for the selected tool.",
+          )
+        }
         const pages = session.directionRounds.at(-1)
         const direction = pages?.find(
-          ({ id, name }) => id === update.page.id && name === update.page.name,
+          ({ id, name, path }) =>
+            id === update.page.id &&
+            name === update.page.name &&
+            path === update.page.path,
         )
         if (update.revalidates) {
           if (
@@ -339,10 +447,15 @@ export async function recordDesignEvent(
           )
         ) {
           throw new Error(
-            "Use a separate page with a new ID and name for each revision.",
+            nativeTool === "elyx"
+              ? "Use a separate file with a new screen reference and name for each revision."
+              : "Use a separate page with a new ID and name for each revision.",
           )
         }
-        if ((await hashDesign(project, session.path)) !== update.fingerprint) {
+        if (
+          (await revisionFingerprint(project, session, update)) !==
+          update.fingerprint
+        ) {
           throw new Error(
             "The saved design differs from the reviewed revision.",
           )
@@ -352,6 +465,7 @@ export async function recordDesignEvent(
           frame: update.frame,
           revalidates: update.revalidates,
           fingerprint: update.fingerprint,
+          preview: update.preview,
           changes: update.changes,
           review: update.review,
           revision: randomUUID(),
@@ -385,7 +499,7 @@ export async function recordDesignEvent(
         })
       }
       case "handoff": {
-        if (stage !== "write_handoff" || !current || !session.path) {
+        if (stage !== "write_handoff" || !current) {
           break
         }
         if ((await artifactStatus(project, session)) !== "verified") {
@@ -396,7 +510,10 @@ export async function recordDesignEvent(
         const handoff = await readFile(join(project, update.path), "utf8")
         if (
           ![
-            session.path,
+            ...(session.elyxProject
+              ? [`Elyx project: ${session.elyxProject}`, current.page.path!]
+              : [session.path!]),
+            ...(current.preview ? [current.preview] : []),
             current.page.name,
             current.page.id,
             current.revision,
@@ -405,7 +522,7 @@ export async function recordDesignEvent(
           ].every((value) => handoff.includes(value))
         ) {
           throw new Error(
-            "The handoff must identify the approved file, page, revision, fingerprint, and frame when applicable.",
+            "The handoff must identify the approved artifact, target, revision, fingerprint, recorded preview, and frame when applicable.",
           )
         }
         return sessionSchema.parse({
