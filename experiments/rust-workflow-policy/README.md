@@ -87,10 +87,12 @@ unreachable states). It checks acceptance and resulting phase/progress,
 not mutation of full session data. The Rust unit tests and CLI failure
 test cover additional protocol and policy behavior.
 
-The implementation environment did not have Rust or Cargo. JavaScript
-syntax was checked, but Rust compilation, the XState parity matrix, and
-interactive Codex integration remain to be verified. No benchmark is
-reported.
+The editing environment did not have Rust or Cargo; JavaScript syntax was
+checked locally. The [spike CI](https://github.com/romulomessias/muaddib/actions/runs/50400522301)
+passed Rust compilation, unit tests and the full parity matrix on the
+initial implementation commit. The [existing CI](https://github.com/romulomessias/muaddib/actions/runs/50400522307)
+also passed. Interactive Codex integration remains to be verified. No
+benchmark is reported.
 
 ## Adoption gates
 
