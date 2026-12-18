@@ -88,8 +88,12 @@ mod policy {
         #[state]
         fn restoring(event: &PolicyEvent) -> Outcome<State> {
             match event {
-                PolicyEvent::Restore(Phase::AwaitingApproval) => Transition(State::awaiting_approval()),
-                PolicyEvent::Restore(Phase::ChangesRequested) => Transition(State::changes_requested()),
+                PolicyEvent::Restore(Phase::AwaitingApproval) => {
+                    Transition(State::awaiting_approval())
+                }
+                PolicyEvent::Restore(Phase::ChangesRequested) => {
+                    Transition(State::changes_requested())
+                }
                 PolicyEvent::Restore(Phase::Approved) => Transition(State::approved()),
                 _ => Super,
             }
@@ -102,9 +106,10 @@ mod policy {
                     self.accepted = true;
                     Transition(State::approved())
                 }
-                PolicyEvent::Apply(Event::RequestChanges { revision, has_feedback })
-                    if revision.matches() && *has_feedback =>
-                {
+                PolicyEvent::Apply(Event::RequestChanges {
+                    revision,
+                    has_feedback,
+                }) if revision.matches() && *has_feedback => {
                     self.accepted = true;
                     Transition(State::changes_requested())
                 }
@@ -121,13 +126,19 @@ mod policy {
         #[state(superstate = "active")]
         fn approved(&mut self, event: &PolicyEvent) -> Outcome<State> {
             match event {
-                PolicyEvent::Apply(Event::RequestChanges { revision, has_feedback })
-                    if revision.matches() && *has_feedback && self.progress == Progress::NotStarted =>
+                PolicyEvent::Apply(Event::RequestChanges {
+                    revision,
+                    has_feedback,
+                }) if revision.matches()
+                    && *has_feedback
+                    && self.progress == Progress::NotStarted =>
                 {
                     self.accepted = true;
                     Transition(State::changes_requested())
                 }
-                PolicyEvent::Apply(Event::Progress(progress)) if *progress != Progress::NotStarted => {
+                PolicyEvent::Apply(Event::Progress(progress))
+                    if *progress != Progress::NotStarted =>
+                {
                     self.progress = *progress;
                     self.accepted = true;
                     Handled
@@ -140,8 +151,12 @@ mod policy {
         #[superstate]
         fn active(&mut self, event: &PolicyEvent) -> Outcome<State> {
             match event {
-                PolicyEvent::Apply(Event::Revise { revision, spec_changed })
-                    if revision.matches() && *spec_changed && self.progress == Progress::NotStarted =>
+                PolicyEvent::Apply(Event::Revise {
+                    revision,
+                    spec_changed,
+                }) if revision.matches()
+                    && *spec_changed
+                    && self.progress == Progress::NotStarted =>
                 {
                     self.accepted = true;
                     Transition(State::awaiting_approval())
@@ -209,8 +224,14 @@ mod tests {
     #[test]
     fn approval_requires_both_revision_identifiers() {
         for revision in [
-            RevisionMatch { hash: false, ..CURRENT },
-            RevisionMatch { version: false, ..CURRENT },
+            RevisionMatch {
+                hash: false,
+                ..CURRENT
+            },
+            RevisionMatch {
+                version: false,
+                ..CURRENT
+            },
         ] {
             assert_eq!(transition(WAITING, Event::Approve(revision)), None);
         }
@@ -232,7 +253,13 @@ mod tests {
             None
         );
         assert_eq!(
-            transition(started, Event::RequestChanges { revision: CURRENT, has_feedback: true }),
+            transition(
+                started,
+                Event::RequestChanges {
+                    revision: CURRENT,
+                    has_feedback: true
+                }
+            ),
             None
         );
     }
@@ -241,15 +268,31 @@ mod tests {
     fn revision_requires_a_changed_spec_and_matching_base() {
         let changes = transition(
             WAITING,
-            Event::RequestChanges { revision: CURRENT, has_feedback: true },
-        ).unwrap();
+            Event::RequestChanges {
+                revision: CURRENT,
+                has_feedback: true,
+            },
+        )
+        .unwrap();
         assert_eq!(changes.phase, Phase::ChangesRequested);
         assert_eq!(
-            transition(changes, Event::Revise { revision: CURRENT, spec_changed: false }),
+            transition(
+                changes,
+                Event::Revise {
+                    revision: CURRENT,
+                    spec_changed: false
+                }
+            ),
             None
         );
         assert_eq!(
-            transition(changes, Event::Revise { revision: CURRENT, spec_changed: true }),
+            transition(
+                changes,
+                Event::Revise {
+                    revision: CURRENT,
+                    spec_changed: true
+                }
+            ),
             Some(WAITING)
         );
     }
@@ -269,14 +312,23 @@ mod parity {
                 for kind in 0..6 {
                     for mask in 0..16 {
                         let flag = |bit| mask & (1 << bit) != 0;
-                        let revision = RevisionMatch { hash: flag(0), version: flag(1) };
+                        let revision = RevisionMatch {
+                            hash: flag(0),
+                            version: flag(1),
+                        };
                         let feedback = flag(2);
                         let changed = flag(3);
                         let valid = revision.hash && revision.version;
                         let event = match kind {
                             0 => Event::Approve(revision),
-                            1 => Event::RequestChanges { revision, has_feedback: feedback },
-                            2 => Event::Revise { revision, spec_changed: changed },
+                            1 => Event::RequestChanges {
+                                revision,
+                                has_feedback: feedback,
+                            },
+                            2 => Event::Revise {
+                                revision,
+                                spec_changed: changed,
+                            },
                             3 => Event::Progress(NotStarted),
                             4 => Event::Progress(InProgress),
                             _ => Event::Progress(Completed),
@@ -284,15 +336,40 @@ mod parity {
                         let state = State { phase, progress };
                         // Expected truth table established by the former XState comparison.
                         let result = match kind {
-                            0 if valid && phase == AwaitingApproval => Some(State { phase: Approved, ..state }),
-                            1 if valid && feedback && (phase == AwaitingApproval || (phase == Approved && progress == NotStarted)) => Some(State { phase: ChangesRequested, ..state }),
-                            2 if valid && changed && progress == NotStarted => Some(State { phase: AwaitingApproval, ..state }),
+                            0 if valid && phase == AwaitingApproval => Some(State {
+                                phase: Approved,
+                                ..state
+                            }),
+                            1 if valid
+                                && feedback
+                                && (phase == AwaitingApproval
+                                    || (phase == Approved && progress == NotStarted)) =>
+                            {
+                                Some(State {
+                                    phase: ChangesRequested,
+                                    ..state
+                                })
+                            }
+                            2 if valid && changed && progress == NotStarted => Some(State {
+                                phase: AwaitingApproval,
+                                ..state
+                            }),
                             3 if progress == NotStarted => Some(state),
-                            4 if phase == Approved => Some(State { progress: InProgress, ..state }),
-                            5 if phase == Approved => Some(State { progress: Completed, ..state }),
+                            4 if phase == Approved => Some(State {
+                                progress: InProgress,
+                                ..state
+                            }),
+                            5 if phase == Approved => Some(State {
+                                progress: Completed,
+                                ..state
+                            }),
                             _ => None,
                         };
-                        assert_eq!(transition(state, event), result, "phase={phase:?} progress={progress:?} kind={kind} mask={mask}");
+                        assert_eq!(
+                            transition(state, event),
+                            result,
+                            "phase={phase:?} progress={progress:?} kind={kind} mask={mask}"
+                        );
                         count += 1;
                     }
                 }

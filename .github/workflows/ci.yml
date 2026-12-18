@@ -7,6 +7,7 @@ permissions:
   contents: read
 jobs:
   check:
+    name: ${{ matrix.os == 'ubuntu-latest' && 'check' || 'check (macos-latest)' }}
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest]
@@ -14,17 +15,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - name: Format Rust source
-        run: |
-          cargo fmt --all
-          for file in src/*.rs; do
-            echo "=== FORMAT $file ==="
-            cat "$file"
-          done
-          echo "=== END FORMAT ==="
+      - run: cargo fmt --all -- --check
       - run: cargo test --locked
       - run: cargo build --locked
       - run: node --test tests/*.test.mjs

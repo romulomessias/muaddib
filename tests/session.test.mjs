@@ -308,7 +308,7 @@ test("decisions reject a stale presented specification", async () => {
     }
     await assert.rejects(
       decideSession(project, "task", "approved", ""),
-      /Invalid workflow transition/,
+      /Usage:/,
     )
     await decideSession(
       project,

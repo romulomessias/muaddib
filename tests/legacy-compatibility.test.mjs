@@ -30,6 +30,10 @@ test("resumes and approves a legacy TypeScript session without rewriting it on r
   assert.equal(presentation.activeStage, "approval")
   assert.deepEqual(resumed, JSON.parse(bytes))
   assert.equal(readFileSync(file, "utf8"), bytes)
+  // The former Zod UUID schema rejected invalid RFC variant/version bits.
+  writeFileSync(file, JSON.stringify({ ...fixture, versionId: "883ddbef-2c0e-0ce5-cc2a-6fbcba9d7ceb" }))
+  assert.throws(() => run(["resume", project, "legacy"]), /Invalid UUID/)
+  writeFileSync(file, bytes)
   const approved = JSON.parse(run(["approve", project, "legacy", fixture.specHash, fixture.versionId]))
   assert.equal(approved.phase, "approved")
   assert.equal(approved.specHash, fixture.specHash)
