@@ -171,10 +171,10 @@ mod policy {
         }
 
         let phase = match machine.state() {
-            State::AwaitingApproval => Phase::AwaitingApproval,
-            State::ChangesRequested => Phase::ChangesRequested,
-            State::Approved => Phase::Approved,
-            State::Restoring => return None,
+            State::AwaitingApproval {} => Phase::AwaitingApproval,
+            State::ChangesRequested {} => Phase::ChangesRequested,
+            State::Approved {} => Phase::Approved,
+            State::Restoring {} => return None,
         };
 
         Some(SessionState {
