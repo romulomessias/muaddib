@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   pull_request:
+permissions:
+  contents: read
 jobs:
   check:
     strategy:
@@ -10,13 +12,19 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - run: cargo generate-lockfile
-      - run: cat Cargo.lock
+      - name: Format Rust source
+        run: |
+          cargo fmt --all
+          for file in src/*.rs; do
+            echo "=== FORMAT $file ==="
+            cat "$file"
+          done
+          echo "=== END FORMAT ==="
       - run: cargo test --locked
       - run: cargo build --locked
       - run: node --test tests/*.test.mjs
