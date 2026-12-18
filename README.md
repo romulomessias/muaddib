@@ -23,7 +23,7 @@ codex plugin marketplace add "$PWD"
 codex plugin add muaddib@sf
 ```
 
-Keep the plugin source checkout available. The installed executable does not require Node.js.
+Keep the plugin source checkout available. The installed executable does not require Node.js. If upgrading from the old npm installation, remove the old global Muad’Dib package and register this checkout as the plugin marketplace source. Ensure the Cargo bin directory is on your PATH; existing project session files are reused without conversion.
 
 In each project where you want to use Muad’Dib, run `muaddib setup` from the project root and start a new trusted Codex session. Setup installs the Architect and Designer and preserves existing project skills, configuration, and customized agent files. If an agent file differs from the bundled version, setup reports the conflict.
 
