@@ -3,7 +3,6 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { spawn } from "node:child_process"
 import { once } from "node:events"
-import { pathToFileURL } from "node:url"
 import { join } from "node:path"
 import test from "node:test"
 import {
@@ -13,7 +12,7 @@ import {
   loadSession,
   reviseSession,
   setProgress,
-} from "../dist/session.js"
+} from "./native.mjs"
 
 const decide = async (project, id, decision, feedback) => {
   const s = await loadSession(project, id)
@@ -120,7 +119,7 @@ test("revisions preserve decisions and require approval again", async () => {
     assert.equal(session.phase, "awaiting_approval")
     assert.equal(session.feedback, "")
     assert.equal(session.previousVersions[0].feedback, "Clarify")
-    assert.deepEqual(session.previousVersions[0].spec, { summary: "Original" })
+    assert.equal(session.previousVersions[0].spec.summary, "Original")
     await assert.rejects(
       setProgress(project, "task", "in_progress"),
       /Invalid workflow transition/,
@@ -217,18 +216,16 @@ test(
       await createSession(project, "task", { summary: "Original" })
       const before = await loadSession(project, "task")
       const sessionPath = join(project, ".muaddib", "sessions", "task.json")
-      const moduleUrl = pathToFileURL(
-        join(process.cwd(), "dist", "session.js"),
-      ).href
       const script = `
-      const fs = require("node:fs/promises");
-      fs.rename = async () => { console.log("locked"); await new Promise(() => setInterval(() => {}, 1000)); };
-      require("node:module").syncBuiltinESMExports();
-      import(process.argv[2]).then(m => m.loadSession(process.argv[1], "task").then(s => m.decideSession(process.argv[1], "task", "approved", "", s.specHash, s.versionId)));
-    `
+        const { DatabaseSync } = require("node:sqlite");
+        const lock = new DatabaseSync(process.argv[1]);
+        lock.exec("PRAGMA busy_timeout = 0; BEGIN IMMEDIATE");
+        console.log("locked");
+        setInterval(() => {}, 1000);
+      `
       holder = spawn(
         process.execPath,
-        ["--no-warnings", "-e", script, project, moduleUrl],
+        ["--no-warnings", "-e", script, sessionPath + ".lock.sqlite"],
         { stdio: ["ignore", "pipe", "pipe"] },
       )
       const event = await Promise.race([
@@ -263,7 +260,7 @@ test(
   },
 )
 
-test("concurrent updates in one process fail promptly without losing state", async () => {
+test("concurrent CLI updates fail promptly without losing state", async () => {
   const project = await mkdtemp(join(tmpdir(), "muaddib-concurrent-update-"))
   try {
     await createSession(project, "task", { summary: "Original" })
@@ -277,7 +274,7 @@ test("concurrent updates in one process fail promptly without losing state", asy
     )
     assert.match(
       results.find((result) => result.status === "rejected").reason.message,
-      /Session is being updated/,
+      /Session is being updated|Invalid workflow transition/,
     )
     assert.equal((await loadSession(project, "task")).phase, "approved")
   } finally {

@@ -1,0 +1,22 @@
+[package]
+name = "muaddib"
+version = "0.2.0"
+edition = "2021"
+license = "ISC"
+repository = "https://github.com/romulomessias/muaddib"
+description = "Local-first, plugin-first software factory for coding agents."
+publish = false
+include = ["src/**", "tests/**", ".codex/agents/*.toml", ".agents/plugins/marketplace.json", "plugins/**", "Cargo.toml", "Cargo.lock", "README.md", "CHANGELOG.md"]
+
+[dependencies]
+anyhow = "1"
+dunce = "1"
+rusqlite = { version = "0.37", features = ["bundled"] }
+ryu-js = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+sha2 = "0.10"
+statig = "=0.4.1"
+tempfile = "3"
+uuid = { version = "1", features = ["v4"] }
+wait-timeout = "0.2"
