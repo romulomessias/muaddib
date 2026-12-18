@@ -1,4 +1,7 @@
-use crate::{spec, storage, workflow::{self, Event, Phase, Progress, RevisionMatch, State}};
+use crate::{
+    spec, storage,
+    workflow::{self, Event, Phase, Progress, RevisionMatch, State},
+};
 use anyhow::{ensure, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -24,36 +27,78 @@ pub struct Session {
     pub spec_hash: String,
     pub version_id: String,
     pub feedback: String,
-    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "non_null")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "non_null"
+    )]
     pub previous_versions: Option<Vec<PreviousVersion>>,
 }
-pub fn non_null<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(deserializer: D) -> std::result::Result<Option<T>, D::Error> {
+pub fn non_null<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<T>, D::Error> {
     T::deserialize(deserializer).map(Some)
 }
 pub fn check_uuid(value: &str) -> Result<()> {
-    ensure!(value.len() == 36 && value.as_bytes().get(8) == Some(&b'-') && value.as_bytes().get(13) == Some(&b'-') && value.as_bytes().get(18) == Some(&b'-') && value.as_bytes().get(23) == Some(&b'-') && Uuid::parse_str(value).is_ok(), "Invalid UUID.");
+    ensure!(
+        value.len() == 36
+            && value.as_bytes().get(8) == Some(&b'-')
+            && value.as_bytes().get(13) == Some(&b'-')
+            && value.as_bytes().get(18) == Some(&b'-')
+            && value.as_bytes().get(23) == Some(&b'-')
+            && Uuid::parse_str(value).is_ok()
+            && (value.eq_ignore_ascii_case("00000000-0000-0000-0000-000000000000")
+                || value.eq_ignore_ascii_case("ffffffff-ffff-ffff-ffff-ffffffffffff")
+                || (matches!(value.as_bytes()[14], b'1'..=b'8')
+                    && matches!(value.as_bytes()[19], b'8' | b'9' | b'a' | b'A' | b'b' | b'B'))),
+        "Invalid UUID."
+    );
     Ok(())
 }
-pub fn new_uuid() -> String { Uuid::new_v4().to_string() }
+pub fn new_uuid() -> String {
+    Uuid::new_v4().to_string()
+}
 
 impl Session {
     fn previous(&self) -> PreviousVersion {
-        PreviousVersion { phase: self.phase, spec: self.spec.clone(), spec_hash: self.spec_hash.clone(), version_id: self.version_id.clone(), feedback: self.feedback.clone() }
+        PreviousVersion {
+            phase: self.phase,
+            spec: self.spec.clone(),
+            spec_hash: self.spec_hash.clone(),
+            version_id: self.version_id.clone(),
+            feedback: self.feedback.clone(),
+        }
     }
     fn policy(&mut self, event: Event) -> Result<()> {
-        let result = workflow::transition(State { phase: self.phase, progress: self.implementation_progress }, event)
-            .ok_or_else(|| anyhow::anyhow!("Invalid workflow transition."))?;
+        let result = workflow::transition(
+            State {
+                phase: self.phase,
+                progress: self.implementation_progress,
+            },
+            event,
+        )
+        .ok_or_else(|| anyhow::anyhow!("Invalid workflow transition."))?;
         self.phase = result.phase;
         self.implementation_progress = result.progress;
         Ok(())
     }
     fn matches(&self, hash: &str, version: &str) -> RevisionMatch {
-        RevisionMatch { hash: self.spec_hash == hash, version: self.version_id == version }
+        RevisionMatch {
+            hash: self.spec_hash == hash,
+            version: self.version_id == version,
+        }
     }
     pub fn present(&self) -> Value {
         let (next, specification, approval, active) = match self.phase {
-            Phase::AwaitingApproval => ("await_user_decision", "completed", "active", Some("approval")),
-            Phase::ChangesRequested => ("delegate_revision_to_architect", "pending", "pending", None),
+            Phase::AwaitingApproval => (
+                "await_user_decision",
+                "completed",
+                "active",
+                Some("approval"),
+            ),
+            Phase::ChangesRequested => {
+                ("delegate_revision_to_architect", "pending", "pending", None)
+            }
             Phase::Approved => ("complete", "completed", "completed", None),
         };
         let mut output = serde_json::to_value(self).expect("session serialization");
@@ -64,17 +109,34 @@ impl Session {
 }
 pub fn create(project: &Path, id: &str, spec: Value) -> Result<Session> {
     let path = storage::session_path(project, "sessions", id)?;
-    let session = Session { feature_id: id.to_owned(), phase: Phase::AwaitingApproval, implementation_progress: Progress::NotStarted, spec_hash: spec::fingerprint(&spec), spec, version_id: new_uuid(), feedback: String::new(), previous_versions: None };
+    let session = Session {
+        feature_id: id.to_owned(),
+        phase: Phase::AwaitingApproval,
+        implementation_progress: Progress::NotStarted,
+        spec_hash: spec::fingerprint(&spec),
+        spec,
+        version_id: new_uuid(),
+        feedback: String::new(),
+        previous_versions: None,
+    };
     storage::create(&path, &session)?;
     Ok(session)
 }
 pub fn load(project: &Path, id: &str) -> Result<Session> {
     let session: Session = storage::read_json(&storage::session_path(project, "sessions", id)?)?;
     storage::feature_id(&session.feature_id)?;
-    ensure!(session.feature_id == id, "Feature ID does not match the session filename.");
+    ensure!(
+        session.feature_id == id,
+        "Feature ID does not match the session filename."
+    );
     check_uuid(&session.version_id)?;
-    for previous in session.previous_versions.iter().flatten() { check_uuid(&previous.version_id)?; }
-    ensure!(session.spec_hash == spec::fingerprint(&session.spec), "The spec changed after the session was saved.");
+    for previous in session.previous_versions.iter().flatten() {
+        check_uuid(&previous.version_id)?;
+    }
+    ensure!(
+        session.spec_hash == spec::fingerprint(&session.spec),
+        "The spec changed after the session was saved."
+    );
     Ok(session)
 }
 pub fn resume(project: &Path, id: &str) -> Result<Option<Session>> {
@@ -95,22 +157,46 @@ pub fn list(project: &Path) -> Result<Vec<Session>> {
     let mut ids = Vec::new();
     for entry in entries {
         let name = entry?.file_name();
-        if let Some(id) = name.to_str().and_then(|n| n.strip_suffix(".json")) { ids.push(id.to_owned()); }
+        if let Some(id) = name.to_str().and_then(|n| n.strip_suffix(".json")) {
+            ids.push(id.to_owned());
+        }
     }
     ids.sort();
     ids.iter().map(|id| load(project, id)).collect()
 }
-fn change(project: &Path, id: &str, update: impl FnOnce(Session) -> Result<Session>) -> Result<Session> {
+fn change(
+    project: &Path,
+    id: &str,
+    update: impl FnOnce(Session) -> Result<Session>,
+) -> Result<Session> {
     let path = storage::session_path(project, "sessions", id)?;
     storage::update(&path, || update(load(project, id)?))
 }
-pub fn decide(project: &Path, id: &str, approved: bool, feedback: &str, hash: &str, version: &str) -> Result<Session> {
+pub fn decide(
+    project: &Path,
+    id: &str,
+    approved: bool,
+    feedback: &str,
+    hash: &str,
+    version: &str,
+) -> Result<Session> {
     change(project, id, |mut s| {
         let before = s.previous();
         let revision = s.matches(hash, version);
-        let event = if approved { Event::Approve(revision) } else { Event::RequestChanges { revision, has_feedback: !spec::trim(feedback).is_empty() } };
+        let event = if approved {
+            Event::Approve(revision)
+        } else {
+            Event::RequestChanges {
+                revision,
+                has_feedback: !spec::trim(feedback).is_empty(),
+            }
+        };
         s.policy(event)?;
-        if !approved && before.phase == Phase::Approved { s.previous_versions.get_or_insert_with(Vec::new).push(before); }
+        if !approved && before.phase == Phase::Approved {
+            s.previous_versions
+                .get_or_insert_with(Vec::new)
+                .push(before);
+        }
         s.feedback = feedback.to_owned();
         Ok(s)
     })
@@ -119,8 +205,13 @@ pub fn revise(project: &Path, id: &str, spec: Value, hash: &str, version: &str) 
     change(project, id, |mut s| {
         let before = s.previous();
         let spec_hash = spec::fingerprint(&spec);
-        s.policy(Event::Revise { revision: s.matches(hash, version), spec_changed: spec_hash != s.spec_hash })?;
-        s.previous_versions.get_or_insert_with(Vec::new).push(before);
+        s.policy(Event::Revise {
+            revision: s.matches(hash, version),
+            spec_changed: spec_hash != s.spec_hash,
+        })?;
+        s.previous_versions
+            .get_or_insert_with(Vec::new)
+            .push(before);
         s.spec = spec;
         s.spec_hash = spec_hash;
         s.version_id = new_uuid();
@@ -129,5 +220,8 @@ pub fn revise(project: &Path, id: &str, spec: Value, hash: &str, version: &str) 
     })
 }
 pub fn progress(project: &Path, id: &str, progress: Progress) -> Result<Session> {
-    change(project, id, |mut s| { s.policy(Event::Progress(progress))?; Ok(s) })
+    change(project, id, |mut s| {
+        s.policy(Event::Progress(progress))?;
+        Ok(s)
+    })
 }

@@ -24,8 +24,8 @@ const fullSpec = (value) => ({ summary: "Example", requirements: ["Requirement"]
 export const createSession = (project, id, spec) => input(fullSpec(spec), async file => strip(await native("record-spec", project, id, file)))
 export const reviseSession = (project, id, spec, hash, version) => input(fullSpec(spec), async file => strip(await native("revise-spec", project, id, file, hash, version)))
 export async function decideSession(project, id, decision, feedback, hash, version) {
-  if (!hash || !version) throw Error("Invalid workflow transition: missing version.")
-  return strip(await (decision === "approved" ? native("approve", project, id, hash, version) : native("request-changes", project, id, hash, version, feedback)))
+  const tokens = [hash, version].filter(value => value !== undefined)
+  return strip(await (decision === "approved" ? native("approve", project, id, ...tokens) : native("request-changes", project, id, ...tokens, feedback)))
 }
 export const listSessions = async project => (await native("list", project)).map(strip)
 export const loadSession = async (project, id) => strip(await native("status", project, id))

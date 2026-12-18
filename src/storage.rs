@@ -1,23 +1,45 @@
 use anyhow::{bail, ensure, Context, Result};
 use rusqlite::{Connection, ErrorCode, TransactionBehavior};
 use serde::{de::DeserializeOwned, Serialize};
-use std::{fs, io::{self, Write}, path::{Path, PathBuf}, time::Duration};
+use std::{
+    fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
+    time::Duration,
+};
 use tempfile::NamedTempFile;
 
 pub fn project_directory(path: &Path) -> Result<PathBuf> {
-    let absolute = if path.is_absolute() { path.to_owned() } else { std::env::current_dir()?.join(path) };
-    ensure!(absolute.is_dir(), "Project must be an existing directory: {}", absolute.display());
+    let absolute = if path.is_absolute() {
+        path.to_owned()
+    } else {
+        std::env::current_dir()?.join(path)
+    };
+    ensure!(
+        absolute.is_dir(),
+        "Project must be an existing directory: {}",
+        absolute.display()
+    );
     Ok(absolute)
 }
 
 pub fn feature_id(id: &str) -> Result<()> {
-    ensure!(id.split('-').all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())), "Invalid feature ID.");
+    ensure!(
+        id.split('-').all(|part| !part.is_empty()
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())),
+        "Invalid feature ID."
+    );
     Ok(())
 }
 
 pub fn session_path(project: &Path, folder: &str, id: &str) -> Result<PathBuf> {
     feature_id(id)?;
-    Ok(project.join(".muaddib").join(folder).join(format!("{id}.json")))
+    Ok(project
+        .join(".muaddib")
+        .join(folder)
+        .join(format!("{id}.json")))
 }
 
 pub fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T> {
@@ -26,7 +48,9 @@ pub fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T> {
 }
 
 pub fn not_found(error: &anyhow::Error) -> bool {
-    error.downcast_ref::<io::Error>().is_some_and(|e| e.kind() == io::ErrorKind::NotFound)
+    error
+        .downcast_ref::<io::Error>()
+        .is_some_and(|e| e.kind() == io::ErrorKind::NotFound)
 }
 
 fn publish_json<T: Serialize>(path: &Path, value: &T, create: bool) -> Result<()> {
@@ -60,7 +84,9 @@ pub fn update<T: Serialize>(path: &Path, change: impl FnOnce() -> Result<T>) -> 
     lock.busy_timeout(Duration::ZERO)?;
     let transaction = match lock.transaction_with_behavior(TransactionBehavior::Immediate) {
         Ok(transaction) => transaction,
-        Err(e) if e.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) => bail!("Session is being updated. Try again."),
+        Err(e) if e.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) => {
+            bail!("Session is being updated. Try again.")
+        }
         Err(e) => return Err(e.into()),
     };
     let next = change()?;
