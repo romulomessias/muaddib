@@ -64,47 +64,130 @@ pub enum Event {
     Progress(Progress),
 }
 
-/// Pure policy: no session IO, hashing, IDs, feedback storage or agent calls.
+// Statig owns dispatch and phase transitions. The public State and Event are
+// the protocol contract; the internal restoration event is never accepted
+// from the CLI. No session IO, hashing, IDs, feedback storage or agent calls.
+mod policy {
+    use super::{Event, Phase, Progress, State as SessionState};
+    use statig::prelude::*;
+
+    enum PolicyEvent {
+        Restore(Phase),
+        Apply(Event),
+    }
+
+    struct Policy {
+        progress: Progress,
+        accepted: bool,
+    }
+
+    #[state_machine(initial = "State::restoring()")]
+    impl Policy {
+        #[state]
+        fn restoring(event: &PolicyEvent) -> Outcome<State> {
+            match event {
+                PolicyEvent::Restore(Phase::AwaitingApproval) => Transition(State::awaiting_approval()),
+                PolicyEvent::Restore(Phase::ChangesRequested) => Transition(State::changes_requested()),
+                PolicyEvent::Restore(Phase::Approved) => Transition(State::approved()),
+                _ => Super,
+            }
+        }
+
+        #[state(superstate = "active")]
+        fn awaiting_approval(&mut self, event: &PolicyEvent) -> Outcome<State> {
+            match event {
+                PolicyEvent::Apply(Event::Approve(revision)) if revision.matches() => {
+                    self.accepted = true;
+                    Transition(State::approved())
+                }
+                PolicyEvent::Apply(Event::RequestChanges { revision, has_feedback })
+                    if revision.matches() && *has_feedback =>
+                {
+                    self.accepted = true;
+                    Transition(State::changes_requested())
+                }
+                _ => Super,
+            }
+        }
+
+        #[state(superstate = "active")]
+        fn changes_requested(event: &PolicyEvent) -> Outcome<State> {
+            let _ = event;
+            Super
+        }
+
+        #[state(superstate = "active")]
+        fn approved(&mut self, event: &PolicyEvent) -> Outcome<State> {
+            match event {
+                PolicyEvent::Apply(Event::RequestChanges { revision, has_feedback })
+                    if revision.matches() && *has_feedback && self.progress == Progress::NotStarted =>
+                {
+                    self.accepted = true;
+                    Transition(State::changes_requested())
+                }
+                PolicyEvent::Apply(Event::Progress(progress)) if *progress != Progress::NotStarted => {
+                    self.progress = *progress;
+                    self.accepted = true;
+                    Handled
+                }
+                _ => Super,
+            }
+        }
+
+        // Root-level events shared by the three persisted workflow phases.
+        #[superstate]
+        fn active(&mut self, event: &PolicyEvent) -> Outcome<State> {
+            match event {
+                PolicyEvent::Apply(Event::Revise { revision, spec_changed })
+                    if revision.matches() && *spec_changed && self.progress == Progress::NotStarted =>
+                {
+                    self.accepted = true;
+                    Transition(State::awaiting_approval())
+                }
+                PolicyEvent::Apply(Event::Progress(Progress::NotStarted))
+                    if self.progress == Progress::NotStarted =>
+                {
+                    self.accepted = true;
+                    Handled
+                }
+                _ => Super,
+            }
+        }
+    }
+
+    pub(super) fn apply(state: SessionState, event: Event) -> Option<SessionState> {
+        let mut machine = Policy {
+            progress: state.progress,
+            accepted: false,
+        }
+        .state_machine();
+
+        // Hydrate a fresh state machine from the existing session contract.
+        // This avoids unsafe mutation or coupling stored sessions to Statig's format.
+        machine.handle(&PolicyEvent::Restore(state.phase));
+        machine.handle(&PolicyEvent::Apply(event));
+        if !machine.inner().accepted {
+            return None;
+        }
+
+        let phase = match machine.state() {
+            State::AwaitingApproval => Phase::AwaitingApproval,
+            State::ChangesRequested => Phase::ChangesRequested,
+            State::Approved => Phase::Approved,
+            State::Restoring => return None,
+        };
+
+        Some(SessionState {
+            phase,
+            progress: machine.inner().progress,
+        })
+    }
+}
+
+/// Evaluate an event using Statig without changing the caller's session.
 /// None means that the existing workflow would reject the transition.
 pub fn transition(state: State, event: Event) -> Option<State> {
-    use Phase::*;
-    use Progress::*;
-
-    match event {
-        Event::Approve(revision) if state.phase == AwaitingApproval && revision.matches() => {
-            Some(State {
-                phase: Approved,
-                ..state
-            })
-        }
-        Event::RequestChanges {
-            revision,
-            has_feedback,
-        } if revision.matches()
-            && has_feedback
-            && (state.phase == AwaitingApproval
-                || (state.phase == Approved && state.progress == NotStarted)) =>
-        {
-            Some(State {
-                phase: ChangesRequested,
-                ..state
-            })
-        }
-        Event::Revise {
-            revision,
-            spec_changed,
-        } if revision.matches() && spec_changed && state.progress == NotStarted => Some(State {
-            phase: AwaitingApproval,
-            ..state
-        }),
-        Event::Progress(progress)
-            if (state.phase == Approved || progress == NotStarted)
-                && (state.progress == NotStarted || progress != NotStarted) =>
-        {
-            Some(State { progress, ..state })
-        }
-        _ => None,
-    }
+    policy::apply(state, event)
 }
 
 #[cfg(test)]
