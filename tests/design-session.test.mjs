@@ -5,13 +5,10 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
-import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
-import { recordDesignEvent } from "../dist/design-session.js"
-import { createSession } from "../dist/session.js"
+import { recordDesignEvent, createSession, cli } from "./native.mjs"
 
 const run = promisify(execFile)
-const cli = fileURLToPath(new URL("../dist/index.js", import.meta.url))
 const digest = (contents) => createHash("sha256").update(contents).digest("hex")
 
 test("one direction goes straight to critique and variants remain available on request", async (t) => {
@@ -103,7 +100,7 @@ test("the design CLI resumes review and binds approval and handoff to the saved 
       await writeFile(eventFile, JSON.stringify(event))
       args.push(eventFile)
     }
-    return JSON.parse((await run(process.execPath, args)).stdout)
+    return JSON.parse((await run(cli, args.slice(1))).stdout)
   }
   let state
   const record = async (event) => {
@@ -251,7 +248,7 @@ test("legacy Pen sessions resolve their native tool and reject switching after s
   t.after(() => rm(project, { recursive: true, force: true }))
   const read = async () =>
     JSON.parse(
-      (await run(process.execPath, [cli, "design", project, "legacy"])).stdout,
+      (await run(cli, ["design", project, "legacy"])).stdout,
     )
   const started = await recordDesignEvent(project, "legacy", {
     type: "start",
@@ -335,7 +332,7 @@ label = text {contents: "Ready for pickup", fill: #FFFFFF}
   }
   const read = async () =>
     JSON.parse(
-      (await run(process.execPath, [cli, "design", project, "status"])).stdout,
+      (await run(cli, ["design", project, "status"])).stdout,
     )
   const saveScreen = async (id) => {
     const path = `design/${id}.elyx`
@@ -357,9 +354,7 @@ label = text {contents: "Ready for pickup", fill: #FFFFFF}
       "-o",
       join(project, preview),
     )
-    const { stdout } = await run(process.execPath, [
-      cli,
-      "design-fingerprint",
+    const { stdout } = await run(cli, ["design-fingerprint",
       project,
       elyxProject,
       page.path,

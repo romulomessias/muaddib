@@ -1,4 +1,5 @@
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Phase {
     AwaitingApproval,
     ChangesRequested,
@@ -15,7 +16,8 @@ impl Phase {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Progress {
     NotStarted,
     InProgress,
@@ -250,5 +252,52 @@ mod tests {
             transition(changes, Event::Revise { revision: CURRENT, spec_changed: true }),
             Some(WAITING)
         );
+    }
+}
+
+#[cfg(test)]
+mod parity {
+    use super::*;
+
+    #[test]
+    fn covers_all_864_original_xstate_policy_cases() {
+        use Phase::*;
+        use Progress::*;
+        let mut count = 0;
+        for phase in [AwaitingApproval, ChangesRequested, Approved] {
+            for progress in [NotStarted, InProgress, Completed] {
+                for kind in 0..6 {
+                    for mask in 0..16 {
+                        let flag = |bit| mask & (1 << bit) != 0;
+                        let revision = RevisionMatch { hash: flag(0), version: flag(1) };
+                        let feedback = flag(2);
+                        let changed = flag(3);
+                        let valid = revision.hash && revision.version;
+                        let event = match kind {
+                            0 => Event::Approve(revision),
+                            1 => Event::RequestChanges { revision, has_feedback: feedback },
+                            2 => Event::Revise { revision, spec_changed: changed },
+                            3 => Event::Progress(NotStarted),
+                            4 => Event::Progress(InProgress),
+                            _ => Event::Progress(Completed),
+                        };
+                        let state = State { phase, progress };
+                        // Expected truth table established by the former XState comparison.
+                        let result = match kind {
+                            0 if valid && phase == AwaitingApproval => Some(State { phase: Approved, ..state }),
+                            1 if valid && feedback && (phase == AwaitingApproval || (phase == Approved && progress == NotStarted)) => Some(State { phase: ChangesRequested, ..state }),
+                            2 if valid && changed && progress == NotStarted => Some(State { phase: AwaitingApproval, ..state }),
+                            3 if progress == NotStarted => Some(state),
+                            4 if phase == Approved => Some(State { progress: InProgress, ..state }),
+                            5 if phase == Approved => Some(State { progress: Completed, ..state }),
+                            _ => None,
+                        };
+                        assert_eq!(transition(state, event), result, "phase={phase:?} progress={progress:?} kind={kind} mask={mask}");
+                        count += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(count, 864);
     }
 }

@@ -1,3 +1,4 @@
+import { cli } from "./native.mjs"
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
@@ -12,7 +13,7 @@ test("CLI reports the next action across the specification lifecycle", async () 
   const input = join(project, "spec.json")
   const run = (...args) =>
     JSON.parse(
-      execFileSync(process.execPath, ["dist/index.js", ...args], {
+      execFileSync(cli, args, {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],
       }),
@@ -74,7 +75,7 @@ test("records a valid specification and preserves it across commands", async () 
   const project = await mkdtemp(join(tmpdir(), "muaddib-record-"))
   const input = join(project, "spec.json")
   const run = (...args) =>
-    execFileSync(process.execPath, ["dist/index.js", ...args], {
+    execFileSync(cli, args, {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
     })
@@ -164,7 +165,7 @@ test("CLI rejects decisions for an older presented specification", async () => {
   const project = await mkdtemp(join(tmpdir(), "muaddib-stale-cli-"))
   const input = join(project, "spec.json")
   const run = (...args) =>
-    execFileSync(process.execPath, ["dist/index.js", ...args], {
+    execFileSync(cli, args, {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
     })
@@ -222,7 +223,7 @@ test("CLI safely handles changes after approval and stale revisions", async () =
   )
   const input = join(project, "spec.json")
   const run = (...args) =>
-    execFileSync(process.execPath, ["dist/index.js", ...args], {
+    execFileSync(cli, args, {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
     })
@@ -284,7 +285,7 @@ test("CLI rejects an old version even if the specification returns to identical 
   const project = await mkdtemp(join(tmpdir(), "muaddib-aba-cli-"))
   const input = join(project, "spec.json")
   const run = (...args) =>
-    execFileSync(process.execPath, ["dist/index.js", ...args], {
+    execFileSync(cli, args, {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
     })
@@ -367,7 +368,7 @@ test("targeted resume distinguishes absence from invalid sessions and preserves 
   const input = join(project, "spec.json")
   const run = (...args) =>
     JSON.parse(
-      execFileSync(process.execPath, ["dist/index.js", ...args], {
+      execFileSync(cli, args, {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],
       }),

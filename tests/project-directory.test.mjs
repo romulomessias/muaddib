@@ -1,10 +1,11 @@
+import { cli } from "./native.mjs"
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { access, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
-import { listSessions } from "../dist/session.js"
+import { listSessions } from "./native.mjs"
 
 test("commands require an existing project directory and do not create one", async () => {
   const root = await mkdtemp(join(tmpdir(), "muaddib-project-"))
@@ -12,7 +13,7 @@ test("commands require an existing project directory and do not create one", asy
   const file = join(root, "not-a-project")
   const spec = join(root, "spec.json")
   const run = (...args) =>
-    execFileSync(process.execPath, ["dist/index.js", ...args], {
+    execFileSync(cli, args, {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
     })

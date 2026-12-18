@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import test from "node:test"
 
-const cli = resolve("dist/index.js")
+import { cli } from "./native.mjs"
 const source = resolve(".codex/agents")
 
 test("setup installs Architect and Designer and preserves project customizations", async () => {
@@ -16,7 +16,7 @@ test("setup installs Architect and Designer and preserves project customizations
   const config = join(project, ".codex", "config.toml")
   const skill = join(project, ".agents", "skills", "project", "SKILL.md")
   const run = (...args) =>
-    execFileSync(process.execPath, [cli, ...args], {
+    execFileSync(cli, args, {
       cwd: project,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
@@ -65,23 +65,15 @@ test("setup installs Architect and Designer and preserves project customizations
 })
 
 test("package contains the executable, marketplace, skills and agents", async () => {
-  const cache = await mkdtemp(join(tmpdir(), "muaddib-package-cache-"))
-  try {
-    const result = execFileSync(
-      "npm",
-      ["pack", "--dry-run", "--json", "--ignore-scripts"],
-      {
-        cwd: process.cwd(),
-        encoding: "utf8",
-        env: { ...process.env, npm_config_cache: cache },
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    )
-    const files = new Set(JSON.parse(result)[0].files.map((file) => file.path))
+  const result = execFileSync("cargo", ["package", "--list", "--locked", "--allow-dirty"], {
+    cwd: process.cwd(), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+  })
+  const files = new Set(result.trim().split(/\r?\n/))
     for (const path of [
-      "dist/index.js",
-      "dist/session.js",
-      "dist/spec.js",
+      "Cargo.toml",
+      "src/main.rs",
+      "src/session.rs",
+      "src/spec.rs",
       ".agents/plugins/marketplace.json",
       ".codex/agents/architect.toml",
       ".codex/agents/designer.toml",
@@ -100,7 +92,4 @@ test("package contains the executable, marketplace, skills and agents", async ()
     ]) {
       assert.ok(files.has(path), `Package is missing ${path}`)
     }
-  } finally {
-    await rm(cache, { recursive: true, force: true })
-  }
 })

@@ -1,21 +1,22 @@
 name: CI
-
 on:
-  pull_request:
   push:
     branches: [main]
-
-permissions:
-  contents: read
-
+  pull_request:
 jobs:
   check:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: corepack enable
-      - run: yarn install --immutable
-      - run: yarn check
+      - run: cargo generate-lockfile
+      - run: cat Cargo.lock
+      - run: cargo test --locked
+      - run: cargo build --locked
+      - run: node --test tests/*.test.mjs
