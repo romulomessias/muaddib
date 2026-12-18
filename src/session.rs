@@ -50,7 +50,10 @@ pub fn check_uuid(value: &str) -> Result<()> {
             && (value.eq_ignore_ascii_case("00000000-0000-0000-0000-000000000000")
                 || value.eq_ignore_ascii_case("ffffffff-ffff-ffff-ffff-ffffffffffff")
                 || (matches!(value.as_bytes()[14], b'1'..=b'8')
-                    && matches!(value.as_bytes()[19], b'8' | b'9' | b'a' | b'A' | b'b' | b'B'))),
+                    && matches!(
+                        value.as_bytes()[19],
+                        b'8' | b'9' | b'a' | b'A' | b'b' | b'B'
+                    ))),
         "Invalid UUID."
     );
     Ok(())
