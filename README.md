@@ -47,15 +47,21 @@ Run `muaddib setup` again in each project. If setup reports a conflict for eithe
 
 Muad’Dib stores feature sessions in `.muaddib` inside an existing project directory.
 
-For development, run the Rust tests and the existing executable contract tests (Node.js 24 is used only by the test harness):
+For development, run all native tests (unit and executable integration tests):
 
 ```sh
+cargo fmt --all -- --check
 cargo test --locked
 cargo build --locked
-node --test tests/*.test.mjs
 ```
 
-Use `cargo fmt` for formatting. CI validates these tests on pull requests and pushes to `main`.
+Node.js is not required for building or testing Muad’Dib. The real Elyx integration is opt-in when the Elyx CLI is installed:
+
+```sh
+cargo test --locked --test design -- --ignored
+```
+
+CI validates the native tests on Linux and macOS on pull requests and pushes to `main`.
 
 Session command output includes `nextAction`: `await_user_decision` means present the current specification for a decision, `delegate_revision_to_architect` means revise it using the saved feedback, and `complete` means the specification workflow is approved. The action is derived from the saved session and is not stored in the session file.
 
