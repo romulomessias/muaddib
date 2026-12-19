@@ -18,14 +18,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
-      - name: Format native regression tests
-        run: |
-          cargo fmt --all
-          rustfmt --edition 2021 tests/fixtures/elyx.rs
-          for file in tests/*.rs tests/common/mod.rs tests/fixtures/elyx.rs; do
-            echo "=== FORMAT $file ==="
-            cat "$file"
-          done
-          echo "=== END FORMAT ==="
+      - run: cargo fmt --all -- --check
+      - run: rustfmt --edition 2021 --check tests/fixtures/elyx.rs
       - run: cargo test --locked
       - run: cargo build --locked
