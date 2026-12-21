@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.3.0](https://github.com/romulomessias/muaddib/compare/v0.2.0...v0.3.0) (2026-12-21)
+
+
+### Features
+
+* add designer foundations workflow ([#20](https://github.com/romulomessias/muaddib/issues/20)) ([56ca8ef](https://github.com/romulomessias/muaddib/commit/56ca8efdbe693ad69e9e1a1147d323520e0d35c0))
+* add designer review and approval workflow ([#21](https://github.com/romulomessias/muaddib/issues/21)) ([10d5b78](https://github.com/romulomessias/muaddib/commit/10d5b7855c78986bf590384ed0f3fe90c0dfc760))
+* default muaddib design to elyx ([#22](https://github.com/romulomessias/muaddib/issues/22)) ([832a0fe](https://github.com/romulomessias/muaddib/commit/832a0fe84dfb162bbe5a39a0363dafd14dc82c57))
+* install the native designer with muaddib setup ([#18](https://github.com/romulomessias/muaddib/issues/18)) ([ca65428](https://github.com/romulomessias/muaddib/commit/ca65428a7c98921e393ee96cb5eee831e9fcf02b))
+* migrate deterministic cli to rust with statig ([#23](https://github.com/romulomessias/muaddib/issues/23)) ([48eea99](https://github.com/romulomessias/muaddib/commit/48eea991220e064aabcddd0fab11a997ea725227))
+
 ## [0.2.0](https://github.com/romulomessias/muaddib/compare/v0.1.0...v0.2.0) (2026-12-13)
 
 
