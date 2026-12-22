@@ -2,7 +2,7 @@
 
 Muad’Dib—“the one who points the way”—is a local-first, plugin-first software factory for orchestrating coding agents across personal projects. It guides work from design and technical planning through implementation and review, with the developer guiding key decisions.
 
-It supports local feature sessions, specification approvals, and Codex workflows for the Architect, Designer, and Builder.
+It supports local feature sessions, specification approvals, and Codex workflows for the Architect, Designer, Builder, and Reviewer.
 
 ## Getting started
 
@@ -25,7 +25,7 @@ codex plugin add muaddib@sf
 
 Keep the plugin source checkout available. The installed executable does not require Node.js. If upgrading from the old npm installation, remove the old global Muad’Dib package and register this checkout as the plugin marketplace source. Ensure the Cargo bin directory is on your PATH; existing project session files are reused without conversion.
 
-In each project where you want to use Muad’Dib, run `muaddib setup` from the project root and start a new trusted Codex session. Setup installs the Architect, Designer, and Builder and preserves existing project skills, configuration, and customized agent files. If an agent file differs from the bundled version, setup reports the conflict.
+In each project where you want to use Muad’Dib, run `muaddib setup` from the project root and start a new trusted Codex session. Setup installs the Architect, Designer, Builder, and Reviewer and preserves existing project skills, configuration, and customized agent files. If an agent file differs from the bundled version, setup reports the conflict.
 
 The Muad’Dib plugin provides core skills for technical specifications, architecture decisions, domain modeling and software design. The feature workflow asks the Architect to use the skills relevant to the task, alongside any project skills available in its Codex context. Project-specific technology and conventions remain in the project; projects without additional skills work normally.
 
@@ -98,6 +98,33 @@ After specification approval, use `muaddib implementation <project> <feature-id>
 Inspect `implementationStatus` for the active checkpoint, review input ID, open blockers, and completion. An exact replay returns the current snapshot without writing. To retry, seal the current attempt and start a new one with the same base and a current candidate. Legacy completion appears as `legacy_unverified`.
 
 An exception records the approver, reason, kind (`small_change` or `emergency`), and explicit waivers using the blocker IDs displayed by the CLI. Only an emergency can cite an open high or critical finding. A successful exception reports `completed_by_exception` and preserves the recorded results. The [CLI fixtures](tests/implementation.rs) illustrate the event payloads.
+
+## Independent review
+
+Invoke [`$muaddib-review`](plugins/muaddib/skills/muaddib-review/SKILL.md) with the project and feature ID after verification. Setup installs the [bundled role](plugins/muaddib/agents/reviewer.toml) at `.codex/agents/reviewer.toml`. Resolve any reported customization before relying on role selection. Setup leaves the project configuration untouched. The caller must verify a separate interactive session and its restrictions before releasing review inputs. Keep normal approval blocked if any boundary remains uncertain.
+
+The caller adds this block only to the fresh Reviewer's temporary `$CODEX_HOME/config.toml`. Leave ordinary user and project configuration unchanged.
+
+```toml
+[mcp_servers.codex_tui]
+enabled = false
+command = "/usr/bin/false"
+```
+
+Codex 0.179.0 requires a transport even for a disabled server. The command is inert. Keep the scoped permissions and launch with `codex --no-daemon --disable tui_workspace --cd <review-root>`. Before releasing inputs in every session, verify all effective controls and inspect native and deferred tools for worktree access. A Git-free packet alone can leave `create_worktree` available. The write boundary protects the packet, code, Git state, review evidence, and other agents’ session records. Codex may maintain metadata for the Reviewer’s own disposable session, such as its title. If any required control fails or remains unverified, treat the Reviewer as unqualified and block normal approval.
+
+### Interactive validation
+
+Authenticated macOS Codex 0.179.0 ran with the bundled Reviewer instructions in separate temporary Codex homes. Each session used `--no-daemon`, a named filesystem profile, and approval policy `never`. The test packets contained only synthetic approved requirements, candidate changes, supporting code, and a recorded check. These observations apply to the tested sessions and configuration.
+
+| Check | Observed result |
+| --- | --- |
+| Filesystem and shell | The scoped profile denied reads of four disposable records for the Architect, Builder, Designer and prior Reviewer. The shell and `apply_patch` write probes and a loopback connection were denied. A broader variant with only root denial and minimal reads let the shell read the disposable records under the system temp directory. Keep temp paths explicitly denied and supply the approved files from a separate allowed root. |
+| History and tools | The scoped run started with a new session ID. A native `read_thread` request for a disposable prior session in a different Codex home returned `thread not loaded`. No external MCP servers were configured, and the inspected inventory showed no app or web search tools. Native thread creation was rejected under approval policy `never`. The native TUI worktree tool successfully created a worktree in a separate disposable Git fixture under the same read-only profile and approval policy, even with the TUI workspace feature disabled. |
+| Three-stage output | One run read and applied `software-design` and the native project skill `cents-review`, and caught a doubled fee that the recorded zero-fee check missed. A second run applied the core skill and returned a documented project-skill waiver. An inaccessible handoff produced incomplete stages. |
+| Rust binding | The CLI accepted the defect and waiver results from authenticated runs with unverified controls. All three approval blockers stayed active. A stale checkpoint and a result for a superseded candidate were rejected. |
+
+With the added server setting, a trusted disposable Git repository remained readable and the runtime inventory showed no worktree tools. Both the project-skill and waiver runs completed all three stages. The title probe changed only the Reviewer’s own disposable session metadata. Qualifying a review still requires evidence that the active session enforces every applicable control and that the exact approved inputs are bound through the Rust contract. The [Rust fixtures](tests/implementation.rs) separately exercise eligible three-stage results and approval, discovery requirements, blocked controls and specialist escalation.
 
 ## Releases
 

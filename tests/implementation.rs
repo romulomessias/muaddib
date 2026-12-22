@@ -642,3 +642,45 @@ fn new_candidate_requires_new_verification_and_rejects_late_results() {
         "stale",
     );
 }
+
+#[test]
+fn discovered_project_skills_must_be_applied_before_approval() {
+    let f = Fixture::new();
+    f.event(f.start()).unwrap();
+    f.event(f.verification()).unwrap();
+    let mut review = f.review(json!([]), json!([]));
+    let project = &mut review["stages"]["project_skills"];
+    project.as_object_mut().unwrap().remove("waiverReason");
+    project["status"] = json!("completed");
+    project["discovery"]["applicable"] = json!(["project-style"]);
+    fails(
+        f.event(review.clone()),
+        "apply the relevant discovered skills",
+    );
+    review["stages"]["project_skills"]["skills"] = json!(["project-style"]);
+    f.event(review).unwrap();
+    f.event(json!({"type":"seal"})).unwrap();
+    f.decide(approve()).unwrap();
+}
+
+#[test]
+fn uncertain_isolation_and_pending_specialist_review_each_block_approval() {
+    for pending in [false, true] {
+        let f = Fixture::new();
+        f.event(f.start()).unwrap();
+        f.event(f.verification()).unwrap();
+        let mut review = f.review(json!([]), json!([]));
+        if pending {
+            review["stages"]["general"]["status"] = json!("incomplete");
+            review["stages"]["general"]["summary"] = json!("Security review required");
+        } else {
+            let context = &mut review["runs"]["reviewer"]["controls"]["context"];
+            context["effective"] = json!("unknown");
+            context["source"] = json!("unverified");
+            context["limitations"] = json!(["History boundary unverified"]);
+        }
+        f.event(review).unwrap();
+        f.event(json!({"type":"seal"})).unwrap();
+        fails(f.decide(approve()), "Implementation is blocked");
+    }
+}
