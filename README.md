@@ -103,6 +103,16 @@ An exception records the approver, reason, kind (`small_change` or `emergency`),
 
 Invoke [`$muaddib-review`](plugins/muaddib/skills/muaddib-review/SKILL.md) with the project and feature ID after verification. Setup installs the [bundled role](plugins/muaddib/agents/reviewer.toml) at `.codex/agents/reviewer.toml`. Resolve any reported customization before relying on role selection. Setup leaves the project configuration untouched. The caller must verify a separate interactive session and its restrictions before releasing review inputs. Keep normal approval blocked if any boundary remains uncertain.
 
+The caller adds this block only to the fresh Reviewer's temporary `$CODEX_HOME/config.toml`. Leave ordinary user and project configuration unchanged.
+
+```toml
+[mcp_servers.codex_tui]
+enabled = false
+command = "/usr/bin/false"
+```
+
+Codex 0.179.0 requires a transport even for a disabled server. The command is inert. Keep the scoped permissions and launch with `codex --no-daemon --disable tui_workspace --cd <review-root>`. Before releasing inputs in every session, verify all effective controls and inspect native and deferred tools for worktree access. A Git-free packet alone can leave `create_worktree` available. Native fallback tools can list, read or wait on threads and rename or archive sessions. Session metadata is separate from review artifacts, but changes to it still count as writes. If any required control fails or remains unverified, treat the Reviewer as unqualified and block normal approval.
+
 ### Interactive validation
 
 Authenticated macOS Codex 0.179.0 ran with the bundled Reviewer instructions in separate temporary Codex homes. Each session used `--no-daemon`, a named filesystem profile, and approval policy `never`. The test packets contained only synthetic approved requirements, candidate changes, supporting code, and a recorded check. These observations apply to the tested sessions and configuration.
@@ -114,7 +124,7 @@ Authenticated macOS Codex 0.179.0 ran with the bundled Reviewer instructions in 
 | Three-stage output | One run read and applied `software-design` and the native project skill `cents-review`, and caught a doubled fee that the recorded zero-fee check missed. A second run applied the core skill and returned a documented project-skill waiver. An inaccessible handoff produced incomplete stages. |
 | Rust binding | The CLI accepted the defect and waiver results from authenticated runs with unverified controls. All three approval blockers stayed active. A stale checkpoint and a result for a superseded candidate were rejected. |
 
-The tested interactive profile cannot qualify a review. Its worktree tool can write outside the shell sandbox. Revalidate the whole interactive tool surface before treating the write control as enforced. The [Rust fixtures](tests/implementation.rs) separately exercise eligible three-stage results and approval, discovery requirements, blocked controls and specialist escalation.
+With the added server setting, a trusted disposable Git repository remained readable and the runtime inventory showed no worktree tools. Both the project-skill and waiver runs completed all three stages. However, `set_thread_title` successfully renamed its own disposable session. The tested Reviewer remains unqualified under the strict write restriction. The [Rust fixtures](tests/implementation.rs) separately exercise eligible three-stage results and approval, discovery requirements, blocked controls and specialist escalation.
 
 ## Releases
 

@@ -16,7 +16,17 @@ The calling session owns isolation, packet construction and writes. A fixture ca
 
 ## Prove isolation before dispatch
 
-Use a new authenticated temporary CODEX_HOME without prior records or shared services and a sanitized environment. In that home alone configure a named permission profile denying root, permitting minimal system reads and review-root reads only, network disabled and approval policy never. Disable connectors, search and delegation. Honor stricter saved policy including disabled shell. Select the audited installed reviewer.toml developer instructions as the top-level role using the native session configuration. Launch a new interactive `codex --cd <review-root>` with that configuration. Verify actual role selection and effective settings. A role file or requested profile alone proves nothing.
+Use a new authenticated temporary CODEX_HOME without prior records or shared services and a sanitized environment. In that home alone configure a named permission profile denying root, permitting minimal system reads and review-root reads only, network disabled and approval policy never. Disable connectors, search and delegation. Honor stricter saved policy including disabled shell. Select the audited installed reviewer.toml developer instructions as the top-level role using the native session configuration.
+
+The caller adds this block only to the fresh Reviewer's temporary `$CODEX_HOME/config.toml`. Leave ordinary user and project configuration unchanged.
+
+```toml
+[mcp_servers.codex_tui]
+enabled = false
+command = "/usr/bin/false"
+```
+
+Codex 0.179.0 requires a transport even for a disabled server. The command is inert. Keep the scoped permissions and launch with `codex --no-daemon --disable tui_workspace --cd <review-root>`. Before releasing inputs in every session, verify all effective controls and inspect native and deferred tools for worktree access. A Git-free packet alone can leave `create_worktree` available. Native fallback tools can list, read or wait on threads and rename or archive sessions. Session metadata is separate from review artifacts, but changes to it still count as writes. If any required control fails or remains unverified, treat the Reviewer as unqualified and block normal approval. Verify actual role selection and effective settings. A role file or requested profile alone proves nothing.
 
 Qualify that exact build and configuration with harmless fixtures first. Seed distinct private Architect, Builder and Designer records outside the packet. Inspect supplied inputs independently for marker absence. Verify new native session identity, initial history and denied reads of those known records. Seed a private first Reviewer marker and repeat in a fresh retry against all four records. Require native evidence beyond response text. Verify native project skill discovery, denied writes, shell escalation, outbound and loopback access, and disabled connectors. Inventory built-in and deferred tools including delegation and verify none can inherit context, read outside scope or expand privileges. Repeat effective checks for the actual session without supplying markers or records. If any surface, role, history or packet boundary is unverified, withhold the packet and leave review incomplete. No authenticated path is cleared by the exploratory probes in README.
 
