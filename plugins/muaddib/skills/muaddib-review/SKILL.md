@@ -22,17 +22,23 @@ Qualify that exact build and configuration with harmless fixtures first. Seed di
 
 ## Supply this response contract
 
-Return only a structured object keyed by general, engineering and project_skills. For each give status (completed, failed or incomplete), summary, evidence references, skills actually applied and findings. Cite packet paths and lines or evidence IDs.
+Return only a JSON object with the handoff's candidateCommit and checkSnapshotId and a stages object keyed by general, engineering and project_skills. For each give status (completed, failed or incomplete), summary, evidence references, skills actually applied and findings. Every completed or waived stage needs evidence. For a waiver cite the discovery record.
 
 - General covers requirements, defects, regressions, design fidelity where applicable and baseline defensive security. Identify affected trust boundaries and required human or specialist review under project rules. Mark affected stages incomplete with reasons while required review remains outstanding.
 - Engineering names relevant Muad’Dib core skills and explains each application to candidate code.
 - Project skills includes discovery with status, native sources and applicable names. Explain application of every relevant skill. Only successful completed discovery with named sources and no applicable skills permits waived status with waiverReason and empty skills and findings. Blocked discovery is incomplete.
 - Give each finding a unique findingId, category, severity, title, impact, location (side, path, line range), attribution, changeRationale and evidence. For unchanged code show how the diff causes the regression. Never resolve findings or decide approval.
 
+Use the Rust evidence shapes:
+
+- Code: `{"type":"code","location":{"side":"candidate","path":"src/lib.rs","lines":{"start":12,"end":14}}}`. Use `base` for removed code and full repository-relative paths. Use attribution `changed`, `context`, `unchanged` or `outside_code`.
+- Requirement: `{"type":"requirement","index":0}`. Use the zero-based index in the approved specification.
+- Artifact: `{"type":"artifact","artifactId":"recorded-check-output"}`. Refer to a designated packet artifact by its ID. The caller can also attach independently observed skill-discovery evidence when a waived stage cites the discovery record.
+
 ## Attach from the calling session
 
 Validate output against the [CLI fixtures](../../../../tests/implementation.rs). Preserve findings for Rust validation and ordering. Map citations to digest-bound artifacts. Capture independent native control evidence without transcripts. Record one reviewer run with harness codex, harnessVersion, installed adapterVersion and nativeId when available. For context independent, write disabled, shell read_only or disabled, network disabled and connectors disabled record requested, effective, scope, mechanism, source, evidence and limitations individually. Only native enforced controls qualify. Record unknown or unavailable honestly. Include handoff inspection and session isolation evidence.
 
-Repeat all reads and digest comparisons immediately before writing. Compare evaluations separately because checkSnapshotId covers checks only. Reject any drift or checkpoint conflict and require fresh review. Submit `muaddib implementation <project> <feature-id> <event.json>` with fresh opId UUID, frozen expectedCheckpoint and event containing type attach, attemptId, runs, artifacts (content and SHA-256 digest) and stages. Bind all three to the same runId and frozen checkSnapshotId with evidence references of type artifact and matching artifactId. Leave resolutions empty. Only replay the identical envelope for the same write.
+Compare the returned candidateCommit and checkSnapshotId with the handoff. Repeat all reads and digest comparisons immediately before writing. Compare evaluations separately because checkSnapshotId covers checks only. Reject any drift or checkpoint conflict and require fresh review. Submit `muaddib implementation <project> <feature-id> <event.json>` with fresh opId UUID, frozen expectedCheckpoint and event containing type attach, attemptId, runs, artifacts (content and SHA-256 digest) and stages. Bind all three to the same runId and frozen checkSnapshotId. Leave resolutions empty. Only replay the identical envelope for the same write.
 
 On interruption, malformed results, control gaps or escalation, persist failed or incomplete stages with reasons only when valid evidence and bindings exist. Otherwise leave slots missing and report the blocker. Never invent a run. Require sealing and a new attempt for retries of populated slots. Route actionable findings through Build rework. Leave sealing, resolutions, explicit human decisions, exceptions and completion to their owners.

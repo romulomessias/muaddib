@@ -103,9 +103,18 @@ An exception records the approver, reason, kind (`small_change` or `emergency`),
 
 Invoke [`$muaddib-review`](plugins/muaddib/skills/muaddib-review/SKILL.md) with the project and feature ID after verification. Setup installs the [bundled role](plugins/muaddib/agents/reviewer.toml) at `.codex/agents/reviewer.toml`. Resolve any reported customization before relying on role selection. Setup leaves the project configuration untouched. The caller must verify a separate interactive session and its restrictions before releasing review inputs. Keep normal approval blocked if any boundary remains uncertain.
 
-**Interactive validation remains incomplete.** An authenticated macOS Codex 0.179.0 TUI probe used a separate temporary CODEX_HOME without a daemon, a named profile denying `:root`, reading `:minimal` and `:workspace_roots`, approval policy never and network disabled. It read a fixture app and discovered a project skill. Reads of four upstream fixture records, a file write and loopback access failed with errno 1. An earlier probe still advertised collaboration tools with both multi-agent feature flags disabled. Built-in and deferred tool coverage, delegation isolation, connectors, shell escalation, role selection and fresh retry history require verification. These probes establish no eligible review.
+### Interactive validation
 
-The Rust fixtures in [implementation tests](tests/implementation.rs) exercise recorded stage and approval behavior independently of native authentication. Before rollout, repeat the skill's marker and control checks, then run authenticated fixtures for applied project skills, a justified waiver, a defect, blocked escalation and a clean human decision. Record native identities and evidence separately from fixture results.
+Authenticated macOS Codex 0.179.0 ran with the bundled Reviewer instructions in separate temporary Codex homes. Each session used `--no-daemon`, a named filesystem profile, and approval policy `never`. The test packets contained only synthetic approved requirements, candidate changes, supporting code, and a recorded check. These observations apply to the tested sessions and configuration.
+
+| Check | Observed result |
+| --- | --- |
+| Filesystem and shell | The scoped profile denied reads of four disposable records for the Architect, Builder, Designer and prior Reviewer. The shell and `apply_patch` write probes and a loopback connection were denied. A broader variant with only root denial and minimal reads let the shell read the disposable records under the system temp directory. Keep temp paths explicitly denied and supply the approved files from a separate allowed root. |
+| History and tools | The scoped run started with a new session ID. A native `read_thread` request for a disposable prior session in a different Codex home returned `thread not loaded`. No external MCP servers were configured, and the inspected inventory showed no app or web search tools. Native thread creation was rejected under approval policy `never`. The native TUI worktree tool successfully created a worktree in a separate disposable Git fixture under the same read-only profile and approval policy, even with the TUI workspace feature disabled. |
+| Three-stage output | One run read and applied `software-design` and the native project skill `cents-review`, and caught a doubled fee that the recorded zero-fee check missed. A second run applied the core skill and returned a documented project-skill waiver. An inaccessible handoff produced incomplete stages. |
+| Rust binding | The CLI accepted the defect and waiver results from authenticated runs with unverified controls. All three approval blockers stayed active. A stale checkpoint and a result for a superseded candidate were rejected. |
+
+The tested interactive profile cannot qualify a review. Its worktree tool can write outside the shell sandbox. Revalidate the whole interactive tool surface before treating the write control as enforced. The [Rust fixtures](tests/implementation.rs) separately exercise eligible three-stage results and approval, discovery requirements, blocked controls and specialist escalation.
 
 ## Releases
 
