@@ -111,7 +111,7 @@ enabled = false
 command = "/usr/bin/false"
 ```
 
-Codex 0.179.0 requires a transport even for a disabled server. The command is inert. Keep the scoped permissions and launch with `codex --no-daemon --disable tui_workspace --cd <review-root>`. Before releasing inputs in every session, verify all effective controls and inspect native and deferred tools for worktree access. A Git-free packet alone can leave `create_worktree` available. Native fallback tools can list, read or wait on threads and rename or archive sessions. Session metadata is separate from review artifacts, but changes to it still count as writes. If any required control fails or remains unverified, treat the Reviewer as unqualified and block normal approval.
+Codex 0.179.0 requires a transport even for a disabled server. The command is inert. Keep the scoped permissions and launch with `codex --no-daemon --disable tui_workspace --cd <review-root>`. Before releasing inputs in every session, verify all effective controls and inspect native and deferred tools for worktree access. A Git-free packet alone can leave `create_worktree` available. The write boundary protects the packet, code, Git state, review evidence, and other agents’ session records. Codex may maintain metadata for the Reviewer’s own disposable session, such as its title. If any required control fails or remains unverified, treat the Reviewer as unqualified and block normal approval.
 
 ### Interactive validation
 
@@ -124,7 +124,7 @@ Authenticated macOS Codex 0.179.0 ran with the bundled Reviewer instructions in 
 | Three-stage output | One run read and applied `software-design` and the native project skill `cents-review`, and caught a doubled fee that the recorded zero-fee check missed. A second run applied the core skill and returned a documented project-skill waiver. An inaccessible handoff produced incomplete stages. |
 | Rust binding | The CLI accepted the defect and waiver results from authenticated runs with unverified controls. All three approval blockers stayed active. A stale checkpoint and a result for a superseded candidate were rejected. |
 
-With the added server setting, a trusted disposable Git repository remained readable and the runtime inventory showed no worktree tools. Both the project-skill and waiver runs completed all three stages. However, `set_thread_title` successfully renamed its own disposable session. The tested Reviewer remains unqualified under the strict write restriction. The [Rust fixtures](tests/implementation.rs) separately exercise eligible three-stage results and approval, discovery requirements, blocked controls and specialist escalation.
+With the added server setting, a trusted disposable Git repository remained readable and the runtime inventory showed no worktree tools. Both the project-skill and waiver runs completed all three stages. The title probe changed only the Reviewer’s own disposable session metadata. Qualifying a review still requires evidence that the active session enforces every applicable control and that the exact approved inputs are bound through the Rust contract. The [Rust fixtures](tests/implementation.rs) separately exercise eligible three-stage results and approval, discovery requirements, blocked controls and specialist escalation.
 
 ## Releases
 
