@@ -2,7 +2,7 @@
 
 Muad’Dib—“the one who points the way”—is a local-first, plugin-first software factory for orchestrating coding agents across personal projects. It guides work from design and technical planning through implementation and review, with the developer guiding key decisions.
 
-It supports local feature sessions, specification approvals, and Codex workflows for the Architect, Designer, and Builder.
+It supports local feature sessions, specification approvals, and Codex workflows for the Architect, Designer, Builder, and Reviewer.
 
 ## Getting started
 
@@ -25,7 +25,7 @@ codex plugin add muaddib@sf
 
 Keep the plugin source checkout available. The installed executable does not require Node.js. If upgrading from the old npm installation, remove the old global Muad’Dib package and register this checkout as the plugin marketplace source. Ensure the Cargo bin directory is on your PATH; existing project session files are reused without conversion.
 
-In each project where you want to use Muad’Dib, run `muaddib setup` from the project root and start a new trusted Codex session. Setup installs the Architect, Designer, and Builder and preserves existing project skills, configuration, and customized agent files. If an agent file differs from the bundled version, setup reports the conflict.
+In each project where you want to use Muad’Dib, run `muaddib setup` from the project root and start a new trusted Codex session. Setup installs the Architect, Designer, Builder, and Reviewer and preserves existing project skills, configuration, and customized agent files. If an agent file differs from the bundled version, setup reports the conflict.
 
 The Muad’Dib plugin provides core skills for technical specifications, architecture decisions, domain modeling and software design. The feature workflow asks the Architect to use the skills relevant to the task, alongside any project skills available in its Codex context. Project-specific technology and conventions remain in the project; projects without additional skills work normally.
 
@@ -98,6 +98,14 @@ After specification approval, use `muaddib implementation <project> <feature-id>
 Inspect `implementationStatus` for the active checkpoint, review input ID, open blockers, and completion. An exact replay returns the current snapshot without writing. To retry, seal the current attempt and start a new one with the same base and a current candidate. Legacy completion appears as `legacy_unverified`.
 
 An exception records the approver, reason, kind (`small_change` or `emergency`), and explicit waivers using the blocker IDs displayed by the CLI. Only an emergency can cite an open high or critical finding. A successful exception reports `completed_by_exception` and preserves the recorded results. The [CLI fixtures](tests/implementation.rs) illustrate the event payloads.
+
+## Independent review
+
+Invoke [`$muaddib-review`](plugins/muaddib/skills/muaddib-review/SKILL.md) with the project and feature ID after verification. Setup installs the [bundled role](plugins/muaddib/agents/reviewer.toml) at `.codex/agents/reviewer.toml`. Resolve any reported customization before relying on role selection. Setup leaves the project configuration untouched. The caller must verify a separate interactive session and its restrictions before releasing review inputs. Keep normal approval blocked if any boundary remains uncertain.
+
+**Interactive validation remains incomplete.** An authenticated macOS Codex 0.179.0 TUI probe used a separate temporary CODEX_HOME without a daemon, a named profile denying `:root`, reading `:minimal` and `:workspace_roots`, approval policy never and network disabled. It read a fixture app and discovered a project skill. Reads of four upstream fixture records, a file write and loopback access failed with errno 1. An earlier probe still advertised collaboration tools with both multi-agent feature flags disabled. Built-in and deferred tool coverage, delegation isolation, connectors, shell escalation, role selection and fresh retry history require verification. These probes establish no eligible review.
+
+The Rust fixtures in [implementation tests](tests/implementation.rs) exercise recorded stage and approval behavior independently of native authentication. Before rollout, repeat the skill's marker and control checks, then run authenticated fixtures for applied project skills, a justified waiver, a defect, blocked escalation and a clean human decision. Record native identities and evidence separately from fixture results.
 
 ## Releases
 

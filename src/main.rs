@@ -37,6 +37,11 @@ fn setup() -> Result<()> {
             "designer.toml",
             include_bytes!("../.codex/agents/designer.toml").as_slice(),
         ),
+        (
+            "Reviewer",
+            "reviewer.toml",
+            include_bytes!("../plugins/muaddib/agents/reviewer.toml").as_slice(),
+        ),
     ] {
         let target = agents.join(filename);
         match OpenOptions::new()

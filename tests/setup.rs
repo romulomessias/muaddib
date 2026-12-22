@@ -52,7 +52,7 @@ fn setup_installs_agents_and_preserves_project_customizations() {
     let installed = run();
     assert!(installed.status.success());
     let stdout = String::from_utf8(installed.stdout).unwrap();
-    for name in ["Architect", "Designer", "Builder"] {
+    for name in ["Architect", "Designer", "Builder", "Reviewer"] {
         assert!(stdout.contains(&format!("Installed the Muad’Dib {name}")));
     }
     assert_eq!(
@@ -75,12 +75,32 @@ fn setup_installs_agents_and_preserves_project_customizations() {
         fs::read(p.file(builder)).unwrap(),
         fs::read(source.join("builder.toml")).unwrap()
     );
+    let reviewer = ".codex/agents/reviewer.toml";
+    assert_eq!(
+        fs::read(p.file(reviewer)).unwrap(),
+        fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins/muaddib/agents/reviewer.toml")
+        )
+        .unwrap()
+    );
     let repeated = run();
     assert!(repeated.status.success());
     let stdout = String::from_utf8(repeated.stdout).unwrap();
     assert!(stdout.contains("Architect is already installed"));
     assert!(stdout.contains("Designer is already installed"));
     assert!(stdout.contains("Builder is already installed"));
+    assert!(stdout.contains("Reviewer is already installed"));
+    p.write(reviewer, "custom reviewer");
+    fails(reply(run()), "Reviewer already exists");
+    assert_eq!(fs::read(p.file(reviewer)).unwrap(), b"custom reviewer");
+    assert_eq!(
+        fs::read(p.file(".codex/config.toml")).unwrap(),
+        b"project configuration"
+    );
+    assert_eq!(
+        fs::read(p.file(".agents/skills/project/SKILL.md")).unwrap(),
+        b"project skill"
+    );
     p.write(builder, "existing project Builder");
     fs::remove_file(p.file(designer)).unwrap();
     fails(reply(run()), "Builder already exists");
@@ -140,6 +160,8 @@ fn package_contains_executable_marketplace_skills_and_agents() {
         ".codex/agents/architect.toml",
         ".codex/agents/designer.toml",
         ".codex/agents/builder.toml",
+        "plugins/muaddib/agents/reviewer.toml",
+        "plugins/muaddib/skills/muaddib-review/SKILL.md",
         "plugins/muaddib/plugin.json",
         "plugins/muaddib/skills/muaddib-design/SKILL.md",
         "plugins/muaddib/skills/muaddib-design-elyx/SKILL.md",
