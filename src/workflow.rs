@@ -64,6 +64,8 @@ pub enum Event {
         spec_changed: bool,
     },
     Progress(Progress),
+    StartImplementation,
+    CompleteImplementation,
 }
 
 // Statig owns dispatch and phase transitions. The public State and Event are
@@ -136,10 +138,22 @@ mod policy {
                     self.accepted = true;
                     Transition(State::changes_requested())
                 }
-                PolicyEvent::Apply(Event::Progress(progress))
-                    if *progress != Progress::NotStarted =>
+                PolicyEvent::Apply(Event::Progress(Progress::InProgress))
+                    if self.progress != Progress::Completed =>
                 {
-                    self.progress = *progress;
+                    self.progress = Progress::InProgress;
+                    self.accepted = true;
+                    Handled
+                }
+                PolicyEvent::Apply(Event::StartImplementation) => {
+                    self.progress = Progress::InProgress;
+                    self.accepted = true;
+                    Handled
+                }
+                PolicyEvent::Apply(Event::CompleteImplementation)
+                    if self.progress == Progress::InProgress =>
+                {
+                    self.progress = Progress::Completed;
                     self.accepted = true;
                     Handled
                 }
@@ -303,7 +317,7 @@ mod parity {
     use super::*;
 
     #[test]
-    fn covers_all_864_original_xstate_policy_cases() {
+    fn checks_specification_and_legacy_progress_truth_table() {
         use Phase::*;
         use Progress::*;
         let mut count = 0;
@@ -334,7 +348,7 @@ mod parity {
                             _ => Event::Progress(Completed),
                         };
                         let state = State { phase, progress };
-                        // Expected truth table established by the former XState comparison.
+                        // Legacy progress events can start work but cannot complete or reopen it.
                         let result = match kind {
                             0 if valid && phase == AwaitingApproval => Some(State {
                                 phase: Approved,
@@ -355,12 +369,8 @@ mod parity {
                                 ..state
                             }),
                             3 if progress == NotStarted => Some(state),
-                            4 if phase == Approved => Some(State {
+                            4 if phase == Approved && progress != Completed => Some(State {
                                 progress: InProgress,
-                                ..state
-                            }),
-                            5 if phase == Approved => Some(State {
-                                progress: Completed,
                                 ..state
                             }),
                             _ => None,

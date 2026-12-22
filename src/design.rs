@@ -511,7 +511,7 @@ pub fn record(project: &Path, id: &str, input: Value) -> Result<Value> {
             decisions: vec![],
             handoff: None,
         };
-        storage::create(&path, &session)?;
+        storage::with_lock(&path, || storage::create(&path, &session))?;
         return session.present(project);
     }
     let saved = storage::update(&path, || {
@@ -797,4 +797,48 @@ pub fn record(project: &Path, id: &str, input: Value) -> Result<Value> {
         Ok(session)
     })?;
     saved.present(project)
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct ApprovedRevision {
+    tool: Tool,
+    artifact_path: String,
+    native_target: String,
+    frame: Option<String>,
+    pub(crate) revision: String,
+    fingerprint: String,
+}
+
+pub(crate) fn approved_revision(project: &Path, id: &str) -> Result<Option<ApprovedRevision>> {
+    let path = storage::session_path(project, "design-sessions", id)?;
+    let session = match load(&path, id) {
+        Ok(session) => session,
+        Err(error) if storage::not_found(&error) => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let candidate = session
+        .revisions
+        .last()
+        .context("Applicable design has no approved revision.")?;
+    ensure!(
+        matches!(session.next_action, Stage::WriteHandoff | Stage::Complete)
+            && matches!(session.decisions.last(), Some(Decision::Approve { revision }) if *revision == candidate.revision)
+            && session.artifact_status(project) == Some("verified"),
+        "Applicable design is pending or its approved artifact is stale or unreadable."
+    );
+    Ok(Some(ApprovedRevision {
+        tool: session.tool(),
+        artifact_path: candidate
+            .page
+            .path
+            .as_ref()
+            .or(session.path.as_ref())
+            .context("Approved design has no artifact path.")?
+            .clone(),
+        native_target: candidate.page.id.clone(),
+        frame: candidate.frame.as_ref().map(|frame| frame.id.clone()),
+        revision: candidate.revision.clone(),
+        fingerprint: candidate.fingerprint.clone(),
+    }))
 }
