@@ -3,7 +3,7 @@ use crate::{
     spec, storage,
     workflow::{self, Event, Phase, Progress, RevisionMatch, State},
 };
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{fs, path::Path};
@@ -40,6 +40,18 @@ pub struct Session {
         deserialize_with = "non_null"
     )]
     pub implementation: Option<Implementation>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "non_null"
+    )]
+    pub(crate) managed_execution: Option<implementation::managed::Execution>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "non_null"
+    )]
+    pub(crate) restarted_from: Option<implementation::managed::RestartLink>,
 }
 pub fn non_null<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     deserializer: D,
@@ -116,13 +128,50 @@ impl Session {
         output["presentation"] = json!({"specification": specification, "approval": approval, "activeStage": active, "implementation": self.implementation_progress, "feedback": self.feedback});
         if let Some(implementation) = &self.implementation {
             output["implementationStatus"] = implementation.presentation(project, self);
+        } else if self.phase == Phase::Approved
+            && self.implementation_progress == Progress::NotStarted
+        {
+            output["implementationStatus"] = json!({"nextAction": "begin"});
         } else if self.implementation_progress == Progress::Completed {
             output["implementationStatus"] = json!({"completion": "legacy_unverified"});
+        }
+        if let Some(execution) = &self.managed_execution {
+            output["implementationStatus"]["checkpoint"] = json!(execution.checkpoint());
+            output["implementationStatus"]["managed"] = execution.presentation(project, self);
+            output["implementationStatus"]["nextAction"] =
+                output["implementationStatus"]["managed"]["nextAction"].clone();
         }
         output
     }
 }
 pub fn create(project: &Path, id: &str, spec: Value) -> Result<Session> {
+    create_session(project, id, spec, None)
+}
+
+pub fn create_successor(
+    project: &Path,
+    id: &str,
+    spec: Value,
+    predecessor: &str,
+) -> Result<Session> {
+    ensure!(id != predecessor, "A successor must have a new feature ID.");
+    let path = storage::session_path(project, "sessions", predecessor)?;
+    storage::with_lock(&path, || {
+        let source = load(project, predecessor)?;
+        let link = source
+            .managed_execution
+            .context("Predecessor has no managed execution.")?
+            .restart_link(id)?;
+        create_session(project, id, spec, Some(link))
+    })
+}
+
+fn create_session(
+    project: &Path,
+    id: &str,
+    spec: Value,
+    restarted_from: Option<implementation::managed::RestartLink>,
+) -> Result<Session> {
     let path = storage::session_path(project, "sessions", id)?;
     let session = Session {
         feature_id: id.to_owned(),
@@ -134,6 +183,8 @@ pub fn create(project: &Path, id: &str, spec: Value) -> Result<Session> {
         feedback: String::new(),
         previous_versions: None,
         implementation: None,
+        managed_execution: None,
+        restarted_from,
     };
     storage::create(&path, &session)?;
     Ok(session)
@@ -155,6 +206,9 @@ pub fn load(project: &Path, id: &str) -> Result<Session> {
     );
     if let Some(implementation) = &session.implementation {
         implementation.validate_storage()?;
+    }
+    if let Some(execution) = &session.managed_execution {
+        execution.validate_storage()?;
     }
     Ok(session)
 }
@@ -241,7 +295,7 @@ pub fn revise(project: &Path, id: &str, spec: Value, hash: &str, version: &str) 
 pub fn progress(project: &Path, id: &str, progress: Progress) -> Result<Session> {
     change(project, id, |mut s| {
         ensure!(
-            s.implementation.is_none(),
+            s.implementation.is_none() && s.managed_execution.is_none(),
             "Use the implementation command for managed progress."
         );
         s.policy(Event::Progress(progress))?;

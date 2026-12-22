@@ -684,3 +684,390 @@ fn uncertain_isolation_and_pending_specialist_review_each_block_approval() {
         fails(f.decide(approve()), "Implementation is blocked");
     }
 }
+
+fn managed(command: Value) -> Value {
+    json!({"type":"managed","command":command})
+}
+
+impl Fixture {
+    fn begin_managed(&self) -> Reply {
+        let start = self.start();
+        self.send(&self.envelope(managed(json!({
+            "type":"begin","baseCommit":self.base,
+            "worktree":self.project.path(),
+            "specHash":start["specHash"],"versionId":start["versionId"],
+            "designNotApplicable":start["designNotApplicable"],"policy":start["policy"]
+        }))))
+    }
+
+    fn command(&self, command: Value) -> Reply {
+        self.send(&self.envelope(managed(command)))
+    }
+
+    fn reserve(&self, kind: &str) -> Reply {
+        self.command(json!({"type":"reserve","kind":kind}))
+    }
+
+    fn delivery(&self, mut event: Value) -> Value {
+        if event["type"] != "start" {
+            event["attemptId"] = self.attempt()["attemptId"].clone();
+        }
+        let mut envelope = self.envelope(event);
+        envelope["dispatchId"] = self.attempt()["managed"]["dispatch"]["dispatchId"].clone();
+        envelope
+    }
+
+    fn managed_start(&self, candidate: &str) -> Value {
+        let mut start = self.start();
+        start.as_object_mut().unwrap().remove("policy");
+        start["candidateCommit"] = json!(candidate);
+        start
+    }
+
+    fn observe(&self, native_id: &str) -> Reply {
+        self.command(json!({
+            "type":"observe","dispatchId":self.attempt()["managed"]["dispatch"]["dispatchId"],
+            "nativeId":native_id
+        }))
+    }
+
+    fn interrupt(&self) -> Reply {
+        self.command(json!({
+            "type":"interrupt","dispatchId":self.attempt()["managed"]["dispatch"]["dispatchId"],
+            "reason":"native activity could not be recovered"
+        }))
+    }
+
+    fn managed_review(&self, native_id: &str, findings: Value, resolutions: Value) -> Value {
+        let mut review = self.review(findings, resolutions);
+        let run = &mut review["runs"]["reviewer"];
+        run["harness"] = json!("codex");
+        run["nativeId"] = json!(native_id);
+        for (name, scope) in [
+            ("read", "scoped_read"),
+            ("delegation", "disabled"),
+            ("worktree", "disabled"),
+        ] {
+            run["controls"][name] = json!({
+                "requested":scope,"effective":"enforced","scope":scope,"mechanism":"fixture runtime",
+                "source":"native","evidence":{"type":"artifact","artifactId":"verifications"},"limitations":[]
+            });
+        }
+        review
+    }
+}
+
+#[test]
+fn managed_dispatch_recovers_empty_slots_and_rejects_stale_review_inputs() {
+    let f = Fixture::new();
+    f.begin_managed().unwrap();
+    assert_eq!(f.attempt()["nextAction"], "recover_dispatch");
+    let delivery = f.delivery(f.managed_start(&f.candidate));
+    f.interrupt().unwrap();
+    assert_eq!(f.attempt()["nextAction"], "dispatch_build");
+    fails(f.send(&delivery), "checkpoint changed");
+    f.reserve("build").unwrap();
+    let mut replaced = delivery.clone();
+    replaced["expectedCheckpoint"] = f.attempt()["checkpoint"].clone();
+    fails(
+        f.send(&replaced),
+        "Dispatch is missing, interrupted or superseded",
+    );
+    let delivery = f.delivery(f.managed_start(&f.candidate));
+    let start = f.send(&delivery).unwrap();
+    assert_eq!(f.send(&delivery).unwrap(), start);
+
+    f.reserve("verify").unwrap();
+    let mut verification = f.verification();
+    let evaluations = verification
+        .as_object_mut()
+        .unwrap()
+        .remove("evaluations")
+        .unwrap();
+    f.send(&f.delivery(verification)).unwrap();
+    let delivery = f.delivery(json!({"type":"attach","evaluations":evaluations}));
+    f.interrupt().unwrap();
+    assert_eq!(f.attempt()["managed"]["nextAction"], "blocked");
+    assert_eq!(f.attempt()["managed"]["budgetBlocked"], "transient");
+    fails(f.send(&delivery), "checkpoint changed");
+    let extend = f.envelope(managed(json!({"type":"extend","extension":{
+        "budget":"transient","authorizedBy":"owner","reason":"verification worker interrupted","quantity":2
+    }})));
+    let extended = f.send(&extend).unwrap();
+    assert_eq!(f.send(&extend).unwrap(), extended);
+    assert_eq!(
+        f.attempt()["managed"]["budgets"]["transient"],
+        json!({"used":1,"limit":3})
+    );
+    f.reserve("verify").unwrap();
+    fails(
+        f.send(&f.delivery(f.verification())),
+        "result slot already exists",
+    );
+    f.send(&f.delivery(json!({"type":"attach","evaluations":evaluations})))
+        .unwrap();
+
+    f.reserve("review").unwrap();
+    f.observe("fixture-review").unwrap();
+    let mut review = f.managed_review("fixture-review", json!([]), json!([]));
+    let delivery = f.delivery(review.clone());
+    let saved = fs::read(f.project.file(SESSION)).unwrap();
+    let mut drift: Value = serde_json::from_slice(&saved).unwrap();
+    drift["implementation"]["attempts"][0]["evaluations"]["acceptance"]["rationale"] =
+        json!("changed");
+    f.project
+        .write(SESSION, serde_json::to_vec(&drift).unwrap());
+    fails(f.send(&delivery), "Review inputs changed");
+    f.project.write(SESSION, saved);
+    let mut uncertain = review.clone();
+    uncertain["runs"]["reviewer"]["controls"]["worktree"]["effective"] = json!("unknown");
+    fails(
+        f.send(&f.delivery(uncertain)),
+        "proven native Codex controls",
+    );
+    f.interrupt().unwrap();
+    f.reserve("review").unwrap();
+    fails(f.send(&delivery), "checkpoint changed");
+    fails(
+        f.observe("fixture-review"),
+        "native session already appears",
+    );
+    f.observe("fixture-review-retry").unwrap();
+    review["runs"]["reviewer"]["nativeId"] = json!("fixture-review-retry");
+    f.send(&f.delivery(review)).unwrap();
+    f.event(json!({"type":"seal"})).unwrap();
+    assert_eq!(f.attempt()["nextAction"], "await_decision");
+    f.decide(approve()).unwrap();
+    f.complete().unwrap();
+    assert_eq!(f.attempt()["nextAction"], "completed");
+}
+
+#[test]
+fn managed_corrections_keep_origin_and_budget_across_attempts() {
+    let f = Fixture::new();
+    f.begin_managed().unwrap();
+    f.send(&f.delivery(f.managed_start(&f.candidate))).unwrap();
+    let mut candidate = f.candidate.clone();
+    for round in 0..=3 {
+        f.reserve("verify").unwrap();
+        let mut verification = f.verification();
+        if round > 0 {
+            let correction = f.attempt()["managed"]["dispatch"]["origin"].clone();
+            assert_eq!(correction["candidateCommit"], candidate);
+            let status = f.status();
+            let dispatches = status["managedExecution"]["dispatches"].as_array().unwrap();
+            let dispatched = dispatches
+                .iter()
+                .rev()
+                .find(|d| d["kind"] == "correct")
+                .unwrap();
+            let link = json!({
+                "source":dispatched["findings"][0], "attemptId":f.attempt()["attemptId"],"candidateCommit":candidate,
+                "fix":"Changed the application output","evidence":[{"type":"code","location":location("candidate","app.txt",2)}]
+            }).to_string();
+            verification["artifacts"]["correction"] =
+                json!({"content":link,"digest":digest(&link)});
+            verification["checks"]["tests"]["evidence"] =
+                json!([{"type":"artifact","artifactId":"correction"}]);
+        }
+        f.send(&f.delivery(verification)).unwrap();
+        f.reserve("review").unwrap();
+        f.observe(&format!("fixture-review-{round}")).unwrap();
+        let new_findings = if round < 3 {
+            json!([finding(
+                &format!("defect-{round}"),
+                "high",
+                location("candidate", "app.txt", 2),
+                "changed"
+            )])
+        } else {
+            json!([])
+        };
+        let resolutions = if round == 0 {
+            json!([])
+        } else {
+            json!([{"findingId":format!("defect-{}",round-1),"rationale":"Verified correction","fixReference":candidate,
+                "evidence":[{"type":"artifact","artifactId":"correction"}]}])
+        };
+        let review = f.managed_review(
+            &format!("fixture-review-{round}"),
+            new_findings,
+            resolutions,
+        );
+        if round == 1 {
+            let mut reused = review.clone();
+            reused["runs"]["reviewer"]["nativeId"] = json!("fixture-review-0");
+            fails(
+                f.send(&f.delivery(reused)),
+                "native session already appears",
+            );
+        }
+        f.send(&f.delivery(review)).unwrap();
+        f.event(json!({"type":"seal"})).unwrap();
+        if round == 3 {
+            break;
+        }
+        if round == 2 {
+            assert_eq!(f.attempt()["managed"]["budgetBlocked"], "correction");
+            fails(
+                f.command(json!({"type":"reserve","kind":"correct","findingIds":["defect-2"]})),
+                "budget exhausted",
+            );
+            f.command(json!({"type":"extend","extension":{
+                "budget":"correction","authorizedBy":"owner","reason":"Additional defect","quantity":1
+            }})).unwrap();
+        }
+
+        let original = f.attempt();
+        f.command(
+            json!({"type":"reserve","kind":"correct","findingIds":[format!("defect-{round}")]}),
+        )
+        .unwrap();
+        fails(
+            f.send(&f.delivery(f.managed_start(&candidate))),
+            "new candidate commit",
+        );
+        f.project
+            .write("app.txt", format!("first\ncorrection {round}\nlast\n"));
+        git(&f.project, &["add", "app.txt"]);
+        git(&f.project, &["commit", "-qm", "fix: correct output"]);
+        candidate = git(&f.project, &["rev-parse", "HEAD"]);
+        f.send(&f.delivery(f.managed_start(&candidate))).unwrap();
+        fails(
+            f.event(
+                json!({"type":"decide","snapshotId":original["snapshotId"],"decision":approve()}),
+            ),
+            "snapshot is stale",
+        );
+    }
+    assert_eq!(
+        f.attempt()["managed"]["budgets"]["correction"],
+        json!({"used":3,"limit":3})
+    );
+    assert_eq!(
+        f.attempt()["managed"]["budgets"]["transient"],
+        json!({"used":0,"limit":1})
+    );
+    f.project.write("app.txt", "unrelated work");
+    let checkout = Project::new();
+    git(
+        &f.project,
+        &[
+            "worktree",
+            "add",
+            "--detach",
+            checkout.path().to_str().unwrap(),
+            &candidate,
+        ],
+    );
+    assert_eq!(
+        fs::read_to_string(checkout.file("app.txt")).unwrap(),
+        "first\ncorrection 2\nlast\n"
+    );
+    assert_eq!(
+        fs::read_to_string(f.project.file("app.txt")).unwrap(),
+        "unrelated work"
+    );
+    f.decide(approve()).unwrap();
+    f.complete().unwrap();
+}
+
+#[test]
+fn managed_retry_budget_is_consumed_by_reservation_across_processes() {
+    let f = Fixture::new();
+    f.begin_managed().unwrap();
+    f.send(&f.delivery(f.managed_start(&f.candidate))).unwrap();
+    for round in 0..=1 {
+        f.reserve("verify").unwrap();
+        let mut verification = f.verification();
+        verification["checks"]["tests"]["status"] = json!("failed");
+        f.send(&f.delivery(verification)).unwrap();
+        f.event(json!({"type":"seal"})).unwrap();
+        if round == 0 {
+            f.reserve("retry").unwrap();
+            f.send(&f.delivery(f.managed_start(&f.candidate))).unwrap();
+        }
+    }
+    assert_eq!(f.attempt()["managed"]["budgetBlocked"], "transient");
+    assert_eq!(
+        f.attempt()["managed"]["budgets"]["correction"],
+        json!({"used":0,"limit":2})
+    );
+    fails(f.reserve("retry"), "budget exhausted");
+}
+
+#[test]
+fn managed_design_handoff_drift_pauses_and_needs_new_approval() {
+    let f = Fixture::new();
+    let mut design = Design::start(&f.project, ID, Some("pen"));
+    let path = "artifact.pen";
+    f.project.write(path, "design");
+    design.record(json!({"type":"directions","path":path,"context":"Project design","pages":[{"id":"first","name":"First"}]}));
+    design.record(
+        json!({"type":"feedback","choice":{"selection":"pick","pageIds":["first"],"feedback":""}}),
+    );
+    design.record(json!({"type":"candidate","page":{"id":"second","name":"Second"},"fingerprint":digest("design"),"changes":"New revision","review":{"method":"manual","evidence":"png","findings":"Reviewed","limitation":"Fixture"}}));
+    let revision = design.latest()["revision"].clone();
+    design.record(json!({"type":"decision","decision":{"decision":"approve","revision":revision}}));
+    let handoff = format!(
+        "{path} Second second {} {} implementation notes",
+        string(&revision),
+        digest("design")
+    );
+    f.project.write("handoff.md", &handoff);
+    design.record(json!({"type":"handoff","path":"handoff.md"}));
+
+    let start = f.start();
+    let begin = json!({
+        "type":"begin","baseCommit":f.base,"worktree":f.project.path(),
+        "specHash":start["specHash"],"versionId":start["versionId"],"policy":start["policy"],
+        "approvedDesignRevision":revision,"handoffDigest":digest(&handoff)
+    });
+    let mut stale = begin.clone();
+    stale["handoffDigest"] = json!(digest("different"));
+    fails(f.command(stale), "design handoff changed");
+    f.command(begin.clone()).unwrap();
+
+    f.project.write("handoff.md", "changed notes");
+    assert_eq!(f.attempt()["nextAction"], "blocked");
+    let mut start = f.managed_start(&f.candidate);
+    start.as_object_mut().unwrap().remove("designNotApplicable");
+    start["approvedDesignRevision"] = revision.clone();
+    fails(f.send(&f.delivery(start)), "design handoff changed");
+    f.interrupt().unwrap();
+    fails(
+        f.command(
+            json!({"type":"refresh_design","approvedDesignRevision":revision,
+        "handoffDigest":digest("changed notes")}),
+        ),
+        "newly approved revision",
+    );
+    fails(f.reserve("build"), "design handoff changed");
+
+    f.project.write("handoff.md", handoff);
+    f.reserve("build").unwrap();
+    assert_eq!(f.attempt()["managed"]["dispatch"]["kind"], "build");
+}
+
+#[test]
+fn concurrent_managed_reservations_have_one_winner() {
+    let f = Fixture::new();
+    f.begin_managed().unwrap();
+    f.send(&f.delivery(f.managed_start(&f.candidate))).unwrap();
+    let one = f.envelope(managed(json!({"type":"reserve","kind":"verify"})));
+    let mut two = one.clone();
+    two["opId"] = json!(Uuid::new_v4().to_string());
+    let outcomes = std::thread::scope(|scope| {
+        let left = scope.spawn(|| f.send(&one));
+        let right = scope.spawn(|| f.send(&two));
+        [left.join().unwrap(), right.join().unwrap()]
+    });
+    assert_eq!(outcomes.iter().filter(|result| result.is_ok()).count(), 1);
+    assert_eq!(
+        f.status()["managedExecution"]["dispatches"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}

@@ -99,6 +99,37 @@ Inspect `implementationStatus` for the active checkpoint, review input ID, open 
 
 An exception records the approver, reason, kind (`small_change` or `emergency`), and explicit waivers using the blocker IDs displayed by the CLI. Only an emergency can cite an open high or critical finding. A successful exception reports `completed_by_exception` and preserves the recorded results. The [CLI fixtures](tests/implementation.rs) illustrate the event payloads.
 
+## Managed implementation in Codex
+
+After explicit approval, resume the feature with [`$muaddib-feature`](plugins/muaddib/skills/muaddib-feature/SKILL.md). It uses the existing Builder and Reviewer skills to operate an isolated worktree, verify exact commits and collect the approval for a sealed attempt. The CLI's `implementationStatus.nextAction` describes the persisted workflow. The existing `nextAction` continues to describe specification approval. Codex verifies live activity before reporting an active agent.
+
+Managed commands use the existing event file. For example, reserve verification when the current state returns `dispatch_verification`.
+
+```json
+{
+  "opId": "<new UUID>",
+  "expectedCheckpoint": "<current checkpoint>",
+  "event": {"type": "managed", "command": {"type": "reserve", "kind": "verify"}}
+}
+```
+
+| Managed command | Fields in `event.command` |
+| --- | --- |
+| `begin` | `baseCommit`, absolute `worktree`, `specHash`, `versionId`, confirmed `policy`, and either `designNotApplicable` or `approvedDesignRevision` plus `handoffDigest`. Optional `pullRequest`. Use a null checkpoint. The command reserves the first Builder dispatch. |
+| `reserve` | `kind` of `build`, `verify`, `review`, `correct` or `retry`. A correction also needs `findingIds` from sealed origin attempts. |
+| `observe` | Active `dispatchId` and observed `nativeId`. Reviewer results must use that ID. |
+| `interrupt` | Active `dispatchId` and observed `reason`. |
+| `extend` | An `extension` object with `budget` of `correction` or `transient`, `authorizedBy`, `reason` and positive `quantity`. |
+| `associate_pull_request` | `pullRequest` when the association becomes known. |
+| `refresh_design` | Newly approved `approvedDesignRevision` and `handoffDigest`. |
+| `authorize_restart` | New feature ID `successor`, `authorizedBy` and `reason`. Seal any prior attempt and settle dispatches first. |
+
+Deliver a managed `start` or `attach` by placing the reserved `dispatchId` alongside `opId` and `expectedCheckpoint` in the event file. Start uses the policy already fixed by `begin`. Verification writes only empty slots. Review writes the three stages together, from one independent native run, after all required checks and evaluations pass. Corrections must use a new commit and cite a current check artifact linking each corrected finding to its sealed source and new attempt. The caller confirms resolution with evidence from the independent re-review. Human decisions and completion use the existing `attemptId` and `snapshotId` contract.
+
+Two corrections and one transient re-execution are available initially. Reservations consume their budget at dispatch and keep it after interruption. Recovery can reuse saved verification slots. Superseded results fail the dispatch or checkpoint check. If the approved design changes, obtain a newly approved design and handoff before trying again. If the approved specification or architecture must change after the first dispatch, record an explicitly authorized restart and create the successor with `muaddib record-spec <project> <successor> <spec.json> <predecessor>`. The successor starts at specification approval and carries the predecessor's history reference and recorded association.
+
+The [managed CLI fixtures](tests/implementation.rs) use synthetic control and review evidence to exercise these transitions. Authenticated validation of the managed workflow is a separate acceptance criterion. It requires the effective Reviewer to pass the native isolation checks below, followed by a recorded finding, Builder correction, new clean-checkout verification and independent re-review. Record the worktree, full commits, attempt identities, observed controls and blocked checks in the feature's PR. Keep the feature open while that evidence is pending.
+
 ## Independent review
 
 Invoke [`$muaddib-review`](plugins/muaddib/skills/muaddib-review/SKILL.md) with the project and feature ID after verification. Setup installs the [bundled role](plugins/muaddib/agents/reviewer.toml) at `.codex/agents/reviewer.toml`. Resolve any reported customization before relying on role selection. Setup leaves the project configuration untouched. The caller must verify a separate interactive session and its restrictions before releasing review inputs. Keep normal approval blocked if any boundary remains uncertain.
