@@ -385,6 +385,7 @@ fn builder_correction_links_finding_and_verifies_the_exact_candidate() {
 
     let mut verification = f.verification();
     verification["runs"]["verifier"]["role"] = json!("builder");
+    verification["runs"]["verifier"]["harness"] = json!("fixture-builder");
     verification["checks"]["tests"]["verification"] = json!(command);
     for status in ["failed", "incomplete"] {
         let mut result = verification.clone();
@@ -457,6 +458,14 @@ fn builder_correction_links_finding_and_verifies_the_exact_candidate() {
     verification["checks"]["tests"]["evidence"] =
         json!([{"type":"artifact","artifactId":"correction"}]);
     let recorded = f.event(verification).unwrap();
+    assert_eq!(
+        recorded["implementation"]["attempts"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()["runs"]["verifier"]["harness"],
+        "fixture-builder"
+    );
     assert_eq!(
         recorded["implementation"]["attempts"]
             .as_array()

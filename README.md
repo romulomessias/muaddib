@@ -77,7 +77,9 @@ Use `muaddib resume <project> <feature-id>` to resume one feature: it returns `n
 
 Run `$muaddib-build` in a trusted Codex session with the project and approved feature ID, for example `$muaddib-build in this project for rom-121`. The skill verifies the approved specification and applicable design before launching the native Builder. It records the reason when design is inapplicable. A stale design requires renewed approval before work continues.
 
-The Builder follows the consuming project's instructions, relevant skills, and existing code and test conventions. It implements in an isolated checkout and verifies a clean copy of the exact candidate commit. Codex records the confirmed policy and check evidence with the CLI. Required checks that fail or cannot run block normal approval.
+The build skill uses the active harness to delegate and records that harness in the result. For Codex, `muaddib setup` installs the native agent definition at `.codex/agents/builder.toml`. Another harness needs its own Builder definition and delegation support.
+
+The Builder follows the consuming project's instructions, relevant skills, and existing code and test conventions. It implements in an isolated checkout and verifies a clean copy of the exact candidate commit. The calling session records the confirmed policy and check evidence with the CLI. Required checks that fail or cannot run block normal approval.
 
 Invoke the same skill with the same project and feature ID to resume. For a correction, provide the actionable finding and its saved review snapshot. The Builder links the correction to a new candidate with fresh checks and hands that candidate back for review.
 
