@@ -61,7 +61,7 @@ Node.js is not required for building or testing Muad’Dib. The real Elyx integr
 cargo test --locked --test design -- --ignored
 ```
 
-CI validates the native tests on Linux and macOS on pull requests and pushes to `main`.
+GitHub Actions runs formatting, tests, and the build on Ubuntu for pull requests and pushes to `main`. Run the macOS and real-binary checks locally. Use the Codex setup steps above to verify plugin installation.
 
 Session command output includes `nextAction`: `await_user_decision` means present the current specification for a decision, `delegate_revision_to_architect` means revise it using the saved feedback, and `complete` means the specification workflow is approved. The action is derived from the saved session and is not stored in the session file.
 

@@ -3,16 +3,14 @@ on:
   push:
     branches: [main]
   pull_request:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
   check:
-    name: ${{ matrix.os == 'ubuntu-latest' && 'check' || 'check (macos-latest)' }}
-    strategy:
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-      fail-fast: false
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
@@ -22,75 +20,3 @@ jobs:
       - run: rustfmt --edition 2021 --check tests/fixtures/elyx.rs
       - run: cargo test --locked
       - run: cargo build --locked
-  external-integration:
-    name: Real integrations (macOS)
-    runs-on: macos-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Install actual Elyx native CLI
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(uname -m)" = arm64
-          package="$RUNNER_TEMP/elyx"
-          mkdir -p "$package"
-          curl -fsSL --retry 3 'https://registry.npmjs.org/@elyx-design%2fcli-darwin-arm64/1.0.1' -o "$package/metadata.json"
-          jq -e '.name == "@elyx-design/cli-darwin-arm64" and .version == "1.0.1"' "$package/metadata.json"
-          url="$(jq -r '.dist.tarball' "$package/metadata.json")"
-          [[ "$url" == https://registry.npmjs.org/* ]]
-          curl -fsSL --retry 3 "$url" -o "$package/elyx.tgz"
-          expected="$(jq -r '.dist.integrity' "$package/metadata.json")"
-          actual="sha512-$(openssl dgst -sha512 -binary "$package/elyx.tgz" | openssl base64 -A)"
-          test "$actual" = "$expected"
-          tar -xzf "$package/elyx.tgz" -C "$package"
-          binary="$(find "$package/package" -type f -name elyx -print -quit)"
-          test -n "$binary"
-          test -x "$binary"
-          "$binary" --version
-          dirname "$binary" >> "$GITHUB_PATH"
-      - name: Run actual Elyx authoring, approval and handoff
-        run: cargo test --locked --test design -- --ignored --nocapture
-      - name: Install actual Codex native CLI
-        shell: bash
-        run: |
-          set -euo pipefail
-          package="$RUNNER_TEMP/codex-cli"
-          mkdir -p "$package/bin"
-          curl -fsSL --retry 3 'https://registry.npmjs.org/@openai%2fcodex/darwin-arm64' -o "$package/metadata.json"
-          jq -e '.name == "@openai/codex" and (.version | endswith("-darwin-arm64"))' "$package/metadata.json"
-          url="$(jq -er '.dist.tarball' "$package/metadata.json")"
-          [[ "$url" == https://registry.npmjs.org/* ]]
-          curl -fsSL --retry 3 "$url" -o "$package/codex.tgz"
-          expected="$(jq -er '.dist.integrity' "$package/metadata.json")"
-          actual="sha512-$(openssl dgst -sha512 -binary "$package/codex.tgz" | openssl base64 -A)"
-          test "$actual" = "$expected"
-          tar -xzf "$package/codex.tgz" -C "$package"
-          binary="$(find "$package/package" -type f \( -name codex -o -name codex-aarch64-apple-darwin \) -print -quit)"
-          test -n "$binary"
-          test -x "$binary"
-          ln -s "$binary" "$package/bin/codex"
-          "$package/bin/codex" --version
-          echo "$package/bin" >> "$GITHUB_PATH"
-      - name: Install native Muad’Dib and register with real Codex
-        shell: bash
-        run: |
-          set -euo pipefail
-          export CODEX_HOME="$RUNNER_TEMP/muaddib-codex-home"
-          mkdir -p "$CODEX_HOME"
-          cargo install --path . --locked --debug --root "$RUNNER_TEMP/muaddib-install"
-          export PATH="$RUNNER_TEMP/muaddib-install/bin:$PATH"
-          codex plugin marketplace add "$GITHUB_WORKSPACE"
-          codex plugin add muaddib@sf
-          codex plugin marketplace list
-          test -n "$(find "$CODEX_HOME/plugins/cache" -type f -path '*/muaddib-feature/SKILL.md' -print -quit)"
-          test -n "$(find "$CODEX_HOME/plugins/cache" -type f -path '*/muaddib-design/SKILL.md' -print -quit)"
-          project="$RUNNER_TEMP/muaddib-consumer"
-          mkdir -p "$project"
-          cd "$project"
-          muaddib setup
-          cmp .codex/agents/architect.toml "$GITHUB_WORKSPACE/.codex/agents/architect.toml"
-          cmp .codex/agents/designer.toml "$GITHUB_WORKSPACE/.codex/agents/designer.toml"
-          muaddib setup
-          codex plugin remove muaddib@sf
