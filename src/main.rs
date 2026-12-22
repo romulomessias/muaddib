@@ -28,6 +28,11 @@ fn setup() -> Result<()> {
             include_bytes!("../.codex/agents/architect.toml").as_slice(),
         ),
         (
+            "Builder",
+            "builder.toml",
+            include_bytes!("../.codex/agents/builder.toml").as_slice(),
+        ),
+        (
             "Designer",
             "designer.toml",
             include_bytes!("../.codex/agents/designer.toml").as_slice(),

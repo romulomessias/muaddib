@@ -367,6 +367,128 @@ fn locates_and_orders_findings_and_requires_explicit_resolution() {
 }
 
 #[test]
+fn builder_correction_links_finding_and_verifies_the_exact_candidate() {
+    let f = Fixture::new();
+    let project = &f.project;
+    project.write(
+        "AGENTS.md",
+        "Use the existing support.txt text for the application message.",
+    );
+    git(project, &["add", "AGENTS.md"]);
+    git(project, &["commit", "-qm", "document the convention"]);
+
+    let mut start = f.start();
+    start["candidateCommit"] = json!(git(project, &["rev-parse", "HEAD"]));
+    let command = "cmp app.txt support.txt";
+    start["policy"]["checks"]["tests"] = json!(command);
+    f.event(start.clone()).unwrap();
+
+    let mut verification = f.verification();
+    verification["runs"]["verifier"]["role"] = json!("builder");
+    verification["runs"]["verifier"]["harness"] = json!("fixture-builder");
+    verification["checks"]["tests"]["verification"] = json!(command);
+    for status in ["failed", "incomplete"] {
+        let mut result = verification.clone();
+        result["checks"]["tests"]["status"] = json!(status);
+        result["checks"]["tests"]["result"] = if status == "failed" {
+            json!("exit 1: app.txt differs from support.txt")
+        } else {
+            json!("checkout unavailable")
+        };
+        f.event(result).unwrap();
+        f.event(json!({"type":"seal"})).unwrap();
+        fails(f.decide(approve()), "Implementation is blocked");
+        start.as_object_mut().unwrap().remove("policy");
+        f.event(start.clone()).unwrap();
+    }
+
+    f.event(verification.clone()).unwrap();
+    let risk = finding(
+        "reuse",
+        "high",
+        location("candidate", "app.txt", 2),
+        "changed",
+    );
+    f.event(f.review(json!([risk]), json!([]))).unwrap();
+    f.event(json!({"type":"seal"})).unwrap();
+    let original = f.attempt();
+
+    project.write("app.txt", fs::read(project.file("support.txt")).unwrap());
+    git(project, &["add", "app.txt"]);
+    git(project, &["commit", "-qm", "reuse the project message"]);
+    let candidate = git(project, &["rev-parse", "HEAD"]);
+    let checkout = Project::new();
+    git(
+        project,
+        &[
+            "worktree",
+            "add",
+            "--detach",
+            checkout.path().to_str().unwrap(),
+            &candidate,
+        ],
+    );
+    project.write("app.txt", "unrelated work in the main checkout");
+    success(
+        Command::new("cmp")
+            .args(["app.txt", "support.txt"])
+            .current_dir(checkout.path()),
+    );
+    git(
+        project,
+        &["worktree", "remove", checkout.path().to_str().unwrap()],
+    );
+
+    start["candidateCommit"] = json!(candidate);
+    f.event(start).unwrap();
+    let link = json!({
+        "source": {
+            "stageId":"general", "findingId":"reuse", "baseCommit":f.base,
+            "candidateCommit":original["candidateCommit"], "attemptId":original["attemptId"],
+            "snapshotId":original["snapshotId"]
+        },
+        "candidateCommit": candidate,
+        "attemptId": f.attempt()["attemptId"],
+        "convention": "AGENTS.md",
+        "fix": "app.txt reuses support.txt",
+        "check": command
+    })
+    .to_string();
+    verification["artifacts"]["correction"] = json!({"content":link,"digest":digest(&link)});
+    verification["checks"]["tests"]["evidence"] =
+        json!([{"type":"artifact","artifactId":"correction"}]);
+    let recorded = f.event(verification).unwrap();
+    assert_eq!(
+        recorded["implementation"]["attempts"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()["runs"]["verifier"]["harness"],
+        "fixture-builder"
+    );
+    assert_eq!(
+        recorded["implementation"]["attempts"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()["artifacts"]["correction"]["content"],
+        link
+    );
+    assert!(f.attempt()["blockers"]
+        .as_array()
+        .unwrap()
+        .contains(&json!({"type":"finding","id":"reuse"})));
+
+    let resolution = json!({
+        "findingId":"reuse", "rationale":"Verified the candidate against the project's convention",
+        "fixReference":candidate, "evidence":[{"type":"artifact","artifactId":"correction"}]
+    });
+    f.event(f.review(json!([]), json!([resolution]))).unwrap();
+    f.event(json!({"type":"seal"})).unwrap();
+    f.decide(approve()).unwrap();
+}
+
+#[test]
 fn replay_and_concurrent_writers_preserve_a_single_snapshot() {
     let f = Fixture::new();
     let start = f.envelope(f.start());
