@@ -2,7 +2,7 @@
 
 Muad’Dib—“the one who points the way”—is a local-first, plugin-first software factory for orchestrating coding agents across personal projects. It guides work from design and technical planning through implementation and review, with the developer guiding key decisions.
 
-It supports local feature sessions, specification approvals, and Codex workflows for the Architect and Designer.
+It supports local feature sessions, specification approvals, and Codex workflows for the Architect, Designer, and Builder.
 
 ## Getting started
 
@@ -25,7 +25,7 @@ codex plugin add muaddib@sf
 
 Keep the plugin source checkout available. The installed executable does not require Node.js. If upgrading from the old npm installation, remove the old global Muad’Dib package and register this checkout as the plugin marketplace source. Ensure the Cargo bin directory is on your PATH; existing project session files are reused without conversion.
 
-In each project where you want to use Muad’Dib, run `muaddib setup` from the project root and start a new trusted Codex session. Setup installs the Architect and Designer and preserves existing project skills, configuration, and customized agent files. If an agent file differs from the bundled version, setup reports the conflict.
+In each project where you want to use Muad’Dib, run `muaddib setup` from the project root and start a new trusted Codex session. Setup installs the Architect, Designer, and Builder and preserves existing project skills, configuration, and customized agent files. If an agent file differs from the bundled version, setup reports the conflict.
 
 The Muad’Dib plugin provides core skills for technical specifications, architecture decisions, domain modeling and software design. The feature workflow asks the Architect to use the skills relevant to the task, alongside any project skills available in its Codex context. Project-specific technology and conventions remain in the project; projects without additional skills work normally.
 
@@ -43,7 +43,7 @@ codex plugin remove muaddib@sf
 codex plugin add muaddib@sf
 ```
 
-Run `muaddib setup` again in each project. If setup reports a conflict for either agent, compare the files and update the project’s copy explicitly after reviewing it. Start a new Codex session after the update.
+Run `muaddib setup` again in each project. If setup reports a conflict for an agent, compare the files and update the project’s copy explicitly after reviewing it. Start a new Codex session after the update.
 
 Muad’Dib stores feature sessions in `.muaddib` inside an existing project directory.
 
@@ -72,6 +72,14 @@ When recording or revising a specification, present its `specHash` and `versionI
 To save an Architect revision, run `muaddib revise-spec <project> <feature-id> <spec.json> <base-spec-hash> <base-version-id>` using the fingerprint and version ID of the specification provided to the Architect. If the base changed, the command rejects the stale revision.
 
 Use `muaddib resume <project> <feature-id>` to resume one feature: it returns `null` when absent, or the validated session with `nextAction` and `presentation`. Invalid or tampered sessions fail. Presentation describes saved specification and approval stages, implementation progress, and feedback; live agent activity and failures remain the client's responsibility. Mutation output is the state committed by that command. These derived fields are not saved in session JSON.
+
+## Build an approved feature
+
+Run `$muaddib-build` in a trusted Codex session with the project and approved feature ID, for example `$muaddib-build in this project for rom-121`. The skill verifies the approved specification and applicable design before launching the native Builder. It records the reason when design is inapplicable. A stale design requires renewed approval before work continues.
+
+The Builder follows the consuming project's instructions, relevant skills, and existing code and test conventions. It implements in an isolated checkout and verifies a clean copy of the exact candidate commit. Codex records the confirmed policy and check evidence with the CLI. Required checks that fail or cannot run block normal approval.
+
+Invoke the same skill with the same project and feature ID to resume. For a correction, provide the actionable finding and its saved review snapshot. The Builder links the correction to a new candidate with fresh checks and hands that candidate back for review.
 
 ## Implementation results
 

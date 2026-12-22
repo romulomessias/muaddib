@@ -44,13 +44,15 @@ fn setup_installs_agents_and_preserves_project_customizations() {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join(".codex/agents");
     let architect = ".codex/agents/architect.toml";
     let designer = ".codex/agents/designer.toml";
+    let builder = ".codex/agents/builder.toml";
+    p.write(".codex/agents/custom.toml", "project agent");
     p.write(".codex/config.toml", "project configuration");
     p.write(".agents/skills/project/SKILL.md", "project skill");
     let run = || output(Command::new(CLI).arg("setup").current_dir(p.path()));
     let installed = run();
     assert!(installed.status.success());
     let stdout = String::from_utf8(installed.stdout).unwrap();
-    for name in ["Architect", "Designer"] {
+    for name in ["Architect", "Designer", "Builder"] {
         assert!(stdout.contains(&format!("Installed the Muad’Dib {name}")));
     }
     assert_eq!(
@@ -69,11 +71,31 @@ fn setup_installs_agents_and_preserves_project_customizations() {
         fs::read_to_string(p.file(".agents/skills/project/SKILL.md")).unwrap(),
         "project skill"
     );
+    assert_eq!(
+        fs::read(p.file(builder)).unwrap(),
+        fs::read(source.join("builder.toml")).unwrap()
+    );
     let repeated = run();
     assert!(repeated.status.success());
     let stdout = String::from_utf8(repeated.stdout).unwrap();
     assert!(stdout.contains("Architect is already installed"));
     assert!(stdout.contains("Designer is already installed"));
+    assert!(stdout.contains("Builder is already installed"));
+    p.write(builder, "existing project Builder");
+    fs::remove_file(p.file(designer)).unwrap();
+    fails(reply(run()), "Builder already exists");
+    assert_eq!(
+        fs::read(p.file(designer)).unwrap(),
+        fs::read(source.join("designer.toml")).unwrap()
+    );
+    assert_eq!(
+        fs::read(p.file(builder)).unwrap(),
+        b"existing project Builder"
+    );
+    assert_eq!(
+        fs::read(p.file(".codex/agents/custom.toml")).unwrap(),
+        b"project agent"
+    );
     p.write(architect, "existing project Architect");
     fs::remove_file(p.file(designer)).unwrap();
     fails(reply(run()), "Architect already exists");
@@ -117,11 +139,13 @@ fn package_contains_executable_marketplace_skills_and_agents() {
         ".agents/plugins/marketplace.json",
         ".codex/agents/architect.toml",
         ".codex/agents/designer.toml",
+        ".codex/agents/builder.toml",
         "plugins/muaddib/plugin.json",
         "plugins/muaddib/skills/muaddib-design/SKILL.md",
         "plugins/muaddib/skills/muaddib-design-elyx/SKILL.md",
         "plugins/muaddib/skills/muaddib-design-pen/SKILL.md",
         "plugins/muaddib/skills/muaddib-feature/SKILL.md",
+        "plugins/muaddib/skills/muaddib-build/SKILL.md",
         "plugins/muaddib/skills/architecture-decisions/SKILL.md",
         "plugins/muaddib/skills/architecture-decisions/references/decision-prompts.md",
         "plugins/muaddib/skills/domain-modeling/SKILL.md",
