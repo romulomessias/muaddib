@@ -1,4 +1,5 @@
 use crate::{
+    implementation::{self, Implementation},
     spec, storage,
     workflow::{self, Event, Phase, Progress, RevisionMatch, State},
 };
@@ -33,6 +34,12 @@ pub struct Session {
         deserialize_with = "non_null"
     )]
     pub previous_versions: Option<Vec<PreviousVersion>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "non_null"
+    )]
+    pub implementation: Option<Implementation>,
 }
 pub fn non_null<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     deserializer: D,
@@ -72,7 +79,7 @@ impl Session {
             feedback: self.feedback.clone(),
         }
     }
-    fn policy(&mut self, event: Event) -> Result<()> {
+    pub(crate) fn policy(&mut self, event: Event) -> Result<()> {
         let result = workflow::transition(
             State {
                 phase: self.phase,
@@ -91,7 +98,7 @@ impl Session {
             version: self.version_id == version,
         }
     }
-    pub fn present(&self) -> Value {
+    pub fn present(&self, project: &Path) -> Value {
         let (next, specification, approval, active) = match self.phase {
             Phase::AwaitingApproval => (
                 "await_user_decision",
@@ -107,6 +114,11 @@ impl Session {
         let mut output = serde_json::to_value(self).expect("session serialization");
         output["nextAction"] = json!(next);
         output["presentation"] = json!({"specification": specification, "approval": approval, "activeStage": active, "implementation": self.implementation_progress, "feedback": self.feedback});
+        if let Some(implementation) = &self.implementation {
+            output["implementationStatus"] = implementation.presentation(project, self);
+        } else if self.implementation_progress == Progress::Completed {
+            output["implementationStatus"] = json!({"completion": "legacy_unverified"});
+        }
         output
     }
 }
@@ -121,6 +133,7 @@ pub fn create(project: &Path, id: &str, spec: Value) -> Result<Session> {
         version_id: new_uuid(),
         feedback: String::new(),
         previous_versions: None,
+        implementation: None,
     };
     storage::create(&path, &session)?;
     Ok(session)
@@ -140,6 +153,9 @@ pub fn load(project: &Path, id: &str) -> Result<Session> {
         session.spec_hash == spec::fingerprint(&session.spec),
         "The spec changed after the session was saved."
     );
+    if let Some(implementation) = &session.implementation {
+        implementation.validate_storage()?;
+    }
     Ok(session)
 }
 pub fn resume(project: &Path, id: &str) -> Result<Option<Session>> {
@@ -224,7 +240,22 @@ pub fn revise(project: &Path, id: &str, spec: Value, hash: &str, version: &str) 
 }
 pub fn progress(project: &Path, id: &str, progress: Progress) -> Result<Session> {
     change(project, id, |mut s| {
+        ensure!(
+            s.implementation.is_none(),
+            "Use the implementation command for managed progress."
+        );
         s.policy(Event::Progress(progress))?;
         Ok(s)
+    })
+}
+
+pub fn implementation_event(project: &Path, id: &str, event_file: &Path) -> Result<Session> {
+    let event = storage::read_json(event_file)?;
+    let path = storage::session_path(project, "sessions", id)?;
+    let design = storage::session_path(project, "design-sessions", id)?;
+    storage::update_with_related(&path, Some(&design), || {
+        let mut session = load(project, id)?;
+        let changed = implementation::apply(project, &mut session, event)?;
+        Ok((session, changed))
     })
 }

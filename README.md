@@ -73,6 +73,22 @@ To save an Architect revision, run `muaddib revise-spec <project> <feature-id> <
 
 Use `muaddib resume <project> <feature-id>` to resume one feature: it returns `null` when absent, or the validated session with `nextAction` and `presentation`. Invalid or tampered sessions fail. Presentation describes saved specification and approval stages, implementation progress, and feedback; live agent activity and failures remain the client's responsibility. Mutation output is the state committed by that command. These derived fields are not saved in session JSON.
 
+## Implementation results
+
+After specification approval, use `muaddib implementation <project> <feature-id>` to read the effective attempt and its history. Pass a JSON file as the final argument to submit an event. Each event file contains a UUID `opId`, the current `expectedCheckpoint` (null for the first attempt), and an `event` object.
+
+| Event type | Required data |
+| --- | --- |
+| `start` | Full `baseCommit` and `candidateCommit`, approved `specHash` and `versionId`, and either `approvedDesignRevision` or a `designNotApplicable` reason. The first attempt also receives `policy` with `confirmedBy`, required `checks`, and required `evaluations`. An optional `reviewControls` map can require a stricter reviewer shell mode. |
+| `attach` | `attemptId` and one or more maps of `runs`, `artifacts`, `checks`, `evaluations`, or review `stages`. Record checks before review. Each review records the `checkSnapshotId` it received. |
+| `seal` | `attemptId`. Sealing returns a `snapshotId` and freezes the evidence, including incomplete work. |
+| `decide` | `attemptId`, `snapshotId`, and a human decision of type `approve`, `request_changes`, or `exception`. |
+| `complete` | The same `attemptId` and `snapshotId` approved in the decision. The CLI verifies the requirements again before completion. |
+
+Inspect `implementationStatus` for the active checkpoint, review input ID, open blockers, and completion. An exact replay returns the current snapshot without writing. To retry, seal the current attempt and start a new one with the same base and a current candidate. Legacy completion appears as `legacy_unverified`.
+
+An exception records the approver, reason, kind (`small_change` or `emergency`), and explicit waivers using the blocker IDs displayed by the CLI. Only an emergency can cite an open high or critical finding. A successful exception reports `completed_by_exception` and preserves the recorded results. The [CLI fixtures](tests/implementation.rs) illustrate the event payloads.
+
 ## Releases
 
 Release Please uses Conventional Commits on `main` to open a release pull request that updates `CHANGELOG.md`, the Cargo package version, and the bundled Codex plugin version. Merging that pull request creates a GitHub release and a `vX.Y.Z` tag. Install from the tagged checkout using the commands above.

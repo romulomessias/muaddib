@@ -77,7 +77,8 @@ pub fn create<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     publish_json(path, value, true)
 }
 
-pub fn update<T: Serialize>(path: &Path, change: impl FnOnce() -> Result<T>) -> Result<T> {
+pub fn with_lock<T>(path: &Path, action: impl FnOnce() -> Result<T>) -> Result<T> {
+    fs::create_dir_all(path.parent().context("Missing session directory")?)?;
     let mut lock_name = path.as_os_str().to_os_string();
     lock_name.push(".lock.sqlite");
     let mut lock = Connection::open(PathBuf::from(lock_name))?;
@@ -89,8 +90,31 @@ pub fn update<T: Serialize>(path: &Path, change: impl FnOnce() -> Result<T>) -> 
         }
         Err(e) => return Err(e.into()),
     };
-    let next = change()?;
-    publish_json(path, &next, false)?;
+    let result = action()?;
     transaction.commit()?;
-    Ok(next)
+    Ok(result)
+}
+
+pub fn update<T: Serialize>(path: &Path, change: impl FnOnce() -> Result<T>) -> Result<T> {
+    update_with_related(path, None, || change().map(|next| (next, true)))
+}
+
+pub fn update_with_related<T: Serialize>(
+    path: &Path,
+    related: Option<&Path>,
+    change: impl FnOnce() -> Result<(T, bool)>,
+) -> Result<T> {
+    with_lock(path, || {
+        let publish = || {
+            let (next, changed) = change()?;
+            if changed {
+                publish_json(path, &next, false)?;
+            }
+            Ok(next)
+        };
+        match related {
+            Some(path) => with_lock(path, publish),
+            None => publish(),
+        }
+    })
 }

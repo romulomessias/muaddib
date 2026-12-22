@@ -9,7 +9,7 @@ use std::{
     process::ExitCode,
 };
 
-const USAGE: &str = "Usage: muaddib setup | design <project> <feature-id> [event.json] | design-fingerprint <project> <elyx-project> <screen.elyx> <screen-ref> | record-spec <project> <feature-id> <spec.json> | revise-spec <project> <feature-id> <spec.json> <base-spec-hash> <base-version-id> | list <project> | resume <project> <feature-id> | status <project> <feature-id> | approve <project> <feature-id> <spec-hash> <version-id> | request-changes <project> <feature-id> <spec-hash> <version-id> <feedback> | progress <project> <feature-id> <not_started|in_progress|completed>";
+const USAGE: &str = "Usage: muaddib setup | design <project> <feature-id> [event.json] | design-fingerprint <project> <elyx-project> <screen.elyx> <screen-ref> | record-spec <project> <feature-id> <spec.json> | revise-spec <project> <feature-id> <spec.json> <base-spec-hash> <base-version-id> | list <project> | resume <project> <feature-id> | status <project> <feature-id> | approve <project> <feature-id> <spec-hash> <version-id> | request-changes <project> <feature-id> <spec-hash> <version-id> <feedback> | implementation <project> <feature-id> [event.json] | progress <project> <feature-id> <not_started|in_progress|completed>";
 
 fn emit(value: &impl Serialize) -> Result<()> {
     let mut out = io::stdout().lock();
@@ -95,7 +95,7 @@ fn commands(a: &[&str]) -> Result<()> {
         ["list", _] => emit(
             &session::list(&project)?
                 .iter()
-                .map(|s| s.present())
+                .map(|s| s.present(&project))
                 .collect::<Vec<_>>(),
         ),
         ["design", _, id] if !id.is_empty() => emit(&design::read(&project, id)?),
@@ -107,27 +107,32 @@ fn commands(a: &[&str]) -> Result<()> {
         ["design", _, id, ""] if !id.is_empty() => emit(&design::read(&project, id)?),
         ["record-spec", _, id, file] if !id.is_empty() && !file.is_empty() => {
             let spec = spec::validate(storage::read_json::<Value>(Path::new(file))?)?;
-            emit(&session::create(&project, id, spec)?.present())
+            emit(&session::create(&project, id, spec)?.present(&project))
         }
         ["revise-spec", _, id, file, hash, version]
             if [id, file, hash, version].iter().all(|s| !s.is_empty()) =>
         {
             let spec = spec::validate(storage::read_json::<Value>(Path::new(file))?)?;
-            emit(&session::revise(&project, id, spec, hash, version)?.present())
+            emit(&session::revise(&project, id, spec, hash, version)?.present(&project))
         }
         ["resume", _, id] if !id.is_empty() => {
-            emit(&session::resume(&project, id)?.map(|s| s.present()))
+            emit(&session::resume(&project, id)?.map(|s| s.present(&project)))
         }
-        ["status", _, id] if !id.is_empty() => emit(&session::load(&project, id)?.present()),
+        ["status" | "implementation", _, id] if !id.is_empty() => {
+            emit(&session::load(&project, id)?.present(&project))
+        }
+        ["implementation", _, id, file] if !id.is_empty() && !file.is_empty() => {
+            emit(&session::implementation_event(&project, id, Path::new(file))?.present(&project))
+        }
         ["approve", _, id, hash, version] if [id, hash, version].iter().all(|s| !s.is_empty()) => {
-            emit(&session::decide(&project, id, true, "", hash, version)?.present())
+            emit(&session::decide(&project, id, true, "", hash, version)?.present(&project))
         }
         ["request-changes", _, id, hash, version, feedback @ ..]
             if [id, hash, version].iter().all(|s| !s.is_empty()) && !feedback.is_empty() =>
         {
             emit(
                 &session::decide(&project, id, false, &feedback.join(" "), hash, version)?
-                    .present(),
+                    .present(&project),
             )
         }
         ["progress", _, id, value] if !id.is_empty() => {
@@ -137,7 +142,7 @@ fn commands(a: &[&str]) -> Result<()> {
                 "completed" => Progress::Completed,
                 _ => bail!("{USAGE}"),
             };
-            emit(&session::progress(&project, id, progress)?.present())
+            emit(&session::progress(&project, id, progress)?.present(&project))
         }
         _ => {
             let _ = command;

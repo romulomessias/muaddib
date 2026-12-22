@@ -244,7 +244,7 @@ fn concurrent_creation_preserves_one_complete_session() {
 }
 
 #[test]
-fn progress_cannot_reset_and_completed_can_reopen() {
+fn legacy_progress_cannot_reset_complete_or_reopen() {
     let p = Project::new();
     p.create("task", "Original");
     p.progress("task", "not_started").unwrap();
@@ -256,15 +256,19 @@ fn progress_cannot_reset_and_completed_can_reopen() {
         p.revise("task", &spec("Changed"), &p.status("task")),
         INVALID,
     );
-    p.progress("task", "completed").unwrap();
-    p.progress("task", "completed").unwrap();
-    fails(p.progress("task", "not_started"), INVALID);
-    p.progress("task", "in_progress").unwrap();
+    fails(p.progress("task", "completed"), INVALID);
     assert_eq!(p.status("task")["implementationProgress"], "in_progress");
     p.create("direct", "Other");
     p.approve("direct");
-    p.progress("direct", "completed").unwrap();
-    assert_eq!(p.status("direct")["implementationProgress"], "completed");
+    fails(p.progress("direct", "completed"), INVALID);
+    let mut legacy = p.read_json(".muaddib/sessions/direct.json");
+    legacy["implementationProgress"] = json!("completed");
+    p.write_json(".muaddib/sessions/direct.json", &legacy);
+    assert_eq!(
+        p.status("direct")["implementationStatus"]["completion"],
+        "legacy_unverified"
+    );
+    fails(p.progress("direct", "in_progress"), INVALID);
 }
 
 #[test]
