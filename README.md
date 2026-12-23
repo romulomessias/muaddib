@@ -116,7 +116,8 @@ Managed commands use the existing event file. For example, reserve verification 
 | Managed command | Fields in `event.command` |
 | --- | --- |
 | `begin` | `baseCommit`, absolute `worktree`, `specHash`, `versionId`, confirmed `policy`, and either `designNotApplicable` or `approvedDesignRevision` plus `handoffDigest`. Optional `pullRequest`. Use a null checkpoint. The command reserves the first Builder dispatch. |
-| `reserve` | `kind` of `build`, `verify`, `review`, `correct` or `retry`. A correction also needs `findingIds` from sealed origin attempts. |
+| `reserve` | `kind` of `build`, `verify`, `review`, `correct` or `retry`. A correction needs `findingIds` from sealed origin attempts or a saved change request scoped to implementation. |
+| `record_review_intervention` | Exact sealed `attemptId`, `snapshotId`, stage-to-review-kind map `reviews` from `pendingReviews`, `authorizedBy`, and `evidence` with `content` and its SHA-256 `digest`. Record the outcome of the required review before continuing. |
 | `observe` | Active `dispatchId` and observed `nativeId`. Reviewer results must use that ID. |
 | `interrupt` | Active `dispatchId` and observed `reason`. |
 | `extend` | An `extension` object with `budget` of `correction` or `transient`, `authorizedBy`, `reason` and positive `quantity`. |
@@ -125,6 +126,10 @@ Managed commands use the existing event file. For example, reserve verification 
 | `authorize_restart` | New feature ID `successor`, `authorizedBy` and `reason`. Seal any prior attempt and settle dispatches first. |
 
 Deliver a managed `start` or `attach` by placing the reserved `dispatchId` alongside `opId` and `expectedCheckpoint` in the event file. Start uses the policy already fixed by `begin`. Verification writes only empty slots. Review writes the three stages together, from one independent native run, after all required checks and evaluations pass. Corrections must use a new commit and cite a current check artifact linking each corrected finding to its sealed source and new attempt. The caller confirms resolution with evidence from the independent re-review. Human decisions and completion use the existing `attemptId` and `snapshotId` contract.
+
+An incomplete stage declares its outstanding `requiredReviews` with `human`, `specialist`, or both. An explicit empty array indicates another cause. A saved incomplete stage without the field requires human intervention before it can be superseded. Seal the attempt and present the persisted `await_review_intervention` action with its exact snapshot and pending reviews. After the responsible person supplies the outcome and evidence, record the intervention against those inputs. The stage remains incomplete. A later normal approval still requires eligible stages and resolution of blocking findings. Qualified findings from an incomplete stage can be reserved for correction after any required intervention.
+
+A human `request_changes` decision can specify `scope: "implementation"` to authorize a correction within the approved requirements and design. Pass the saved feedback and sealed origin to the Builder. This consumes a correction round and requires a new commit, verification, review and decision. Use `architecture` or `specification` scope to route changes through authorized restart and new specification approval. Use `design` scope to require a newly approved design revision and handoff.
 
 Two corrections and one transient re-execution are available initially. Reservations consume their budget at dispatch and keep it after interruption. Recovery can reuse saved verification slots. Superseded results fail the dispatch or checkpoint check. If the approved design changes, obtain a newly approved design and handoff before trying again. If the approved specification or architecture must change after the first dispatch, record an explicitly authorized restart and create the successor with `muaddib record-spec <project> <successor> <spec.json> <predecessor>`. The successor starts at specification approval and carries the predecessor's history reference and recorded association.
 
@@ -137,6 +142,9 @@ Invoke [`$muaddib-review`](plugins/muaddib/skills/muaddib-review/SKILL.md) with 
 The caller adds this block only to the fresh Reviewer's temporary `$CODEX_HOME/config.toml`. Leave ordinary user and project configuration unchanged.
 
 ```toml
+[agents]
+enabled = false
+
 [mcp_servers.codex_tui]
 enabled = false
 command = "/usr/bin/false"
@@ -155,7 +163,7 @@ Authenticated macOS Codex 0.179.0 ran with the bundled Reviewer instructions in 
 | Three-stage output | One run read and applied `software-design` and the native project skill `cents-review`, and caught a doubled fee that the recorded zero-fee check missed. A second run applied the core skill and returned a documented project-skill waiver. An inaccessible handoff produced incomplete stages. |
 | Rust binding | The CLI accepted the defect and waiver results from authenticated runs with unverified controls. All three approval blockers stayed active. A stale checkpoint and a result for a superseded candidate were rejected. |
 
-With the added server setting, a trusted disposable Git repository remained readable and the runtime inventory showed no worktree tools. Both the project-skill and waiver runs completed all three stages. The title probe changed only the Reviewer’s own disposable session metadata. Qualifying a review still requires evidence that the active session enforces every applicable control and that the exact approved inputs are bound through the Rust contract. The [Rust fixtures](tests/implementation.rs) separately exercise eligible three-stage results and approval, discovery requirements, blocked controls and specialist escalation.
+The tested Reviewer configuration used `agents.enabled = false` and disabled the configured `codex_tui` server in the disposable home. A trusted disposable Git repository remained readable and the runtime inventory showed no worktree tools. Both the project-skill and waiver runs completed all three stages. The remaining thread controls were checked in the native session. A prior-home thread read reported `thread not loaded`, thread creation was rejected under `never`, and the title probe changed only the Reviewer’s own disposable session metadata. Qualifying each review still requires verifying the active tool inventory and effective thread controls alongside the other isolation controls and binding the exact approved inputs through the Rust contract. The [Rust fixtures](tests/implementation.rs) separately exercise eligible three-stage results and approval, discovery requirements, blocked controls and specialist escalation.
 
 ## Releases
 

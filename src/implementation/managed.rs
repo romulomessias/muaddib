@@ -12,6 +12,8 @@ pub(crate) struct Execution {
     dispatches: Vec<Dispatch>,
     extensions: Vec<Extension>,
     restart: Option<RestartLink>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    review_interventions: Vec<ReviewIntervention>,
     #[serde(deserialize_with = "unique_map")]
     operations: BTreeMap<String, Value>,
 }
@@ -55,6 +57,15 @@ struct AttemptRef {
     candidate_commit: String,
     snapshot_id: Option<String>,
     evidence_digest: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ReviewIntervention {
+    origin: AttemptRef,
+    reviews: BTreeMap<Stage, BTreeSet<RequiredReview>>,
+    authorized_by: String,
+    evidence: evidence::Artifact,
 }
 
 impl AttemptRef {
@@ -178,6 +189,13 @@ pub(super) enum Command {
         approved_design_revision: String,
         handoff_digest: String,
     },
+    RecordReviewIntervention {
+        attempt_id: String,
+        snapshot_id: String,
+        reviews: BTreeMap<Stage, BTreeSet<RequiredReview>>,
+        authorized_by: String,
+        evidence: evidence::Artifact,
+    },
     AuthorizeRestart {
         successor: String,
         authorized_by: String,
@@ -229,6 +247,7 @@ enum Next {
     RecoverDispatch,
     SealAttempt,
     AwaitDecision,
+    AwaitReviewIntervention,
     ChangesRequested,
     Complete,
     Completed,
@@ -269,6 +288,9 @@ impl Execution {
                 self.used(budget) <= self.limit(budget),
                 "Invalid dispatch budget."
             );
+        }
+        for intervention in &self.review_interventions {
+            intervention.evidence.validate()?;
         }
         Ok(())
     }
@@ -330,14 +352,43 @@ impl Execution {
             }
             return Next::SealAttempt;
         }
-        if changed_design {
-            return Next::DispatchRetry;
+        if !changed_design
+            && matches!(
+                attempt.decision,
+                Some(Decision::Approve { .. } | Decision::Exception { .. })
+            )
+        {
+            return Next::Complete;
+        }
+        if !self.pending_reviews(attempt).is_empty() {
+            return Next::AwaitReviewIntervention;
         }
         if matches!(
             attempt.decision,
-            Some(Decision::Approve { .. } | Decision::Exception { .. })
+            Some(Decision::RequestChanges {
+                scope: Some(ChangeScope::Architecture | ChangeScope::Specification),
+                ..
+            })
         ) {
-            return Next::Complete;
+            return Next::ChangesRequested;
+        }
+        if changed_design {
+            return Next::DispatchRetry;
+        }
+        match &attempt.decision {
+            Some(Decision::RequestChanges {
+                scope: Some(ChangeScope::Implementation),
+                ..
+            }) => {
+                return Next::DispatchCorrection;
+            }
+            Some(Decision::RequestChanges { scope: Some(_), .. }) => {
+                return Next::ChangesRequested;
+            }
+            _ => {}
+        }
+        if state.verification_passed(attempt) && !state.open_findings().is_empty() {
+            return Next::DispatchCorrection;
         }
         if !state.verification_passed(attempt)
             || STAGES
@@ -346,13 +397,36 @@ impl Execution {
         {
             return Next::DispatchRetry;
         }
-        if !state.open_findings().is_empty() {
-            return Next::DispatchCorrection;
-        }
         if matches!(attempt.decision, Some(Decision::RequestChanges { .. })) {
             return Next::ChangesRequested;
         }
         Next::AwaitDecision
+    }
+
+    fn pending_reviews(&self, attempt: &Attempt) -> BTreeMap<Stage, BTreeSet<RequiredReview>> {
+        if self.review_interventions.iter().any(|record| {
+            record.origin.attempt_id == attempt.attempt_id
+                && record.origin.snapshot_id.is_some()
+                && record.origin.snapshot_id == attempt.snapshot_id
+        }) {
+            return BTreeMap::new();
+        }
+        attempt
+            .stages
+            .iter()
+            .filter_map(|(&stage, review)| {
+                if review.status != ReviewStatus::Incomplete {
+                    return None;
+                }
+                // Older incomplete results have no structured reason. Require a human
+                // to classify the saved evidence before superseding the stage.
+                let reviews = review
+                    .required_reviews
+                    .clone()
+                    .unwrap_or_else(|| BTreeSet::from([RequiredReview::Human]));
+                (!reviews.is_empty()).then_some((stage, reviews))
+            })
+            .collect()
     }
 
     fn charge(&self, kind: Kind, attempt_id: Option<&str>) -> Option<Budget> {
@@ -407,10 +481,12 @@ impl Execution {
         } else {
             next
         };
+        let pending_reviews = attempt.map(|attempt| self.pending_reviews(attempt));
         json!({
             "nextAction": next_action, "pendingAction": next,
             "dispatch": self.active(),
             "pause": self.dispatches.last().and_then(|d| d.interrupted.as_ref()),
+            "pendingReviews": pending_reviews,
             "bindingError": input_error, "inputError": result_error, "budgetBlocked": budget_blocked,
             "budgets": {
                 "correction": {"used": self.used(Budget::Correction), "limit": self.limit(Budget::Correction)},
@@ -442,11 +518,18 @@ impl Execution {
         }
         let mut findings = Vec::new();
         if kind == Kind::Correct {
+            let (state, attempt) = current.context("Missing source attempt.")?;
             ensure!(
-                !finding_ids.is_empty(),
+                !finding_ids.is_empty()
+                    || matches!(
+                        attempt.decision,
+                        Some(Decision::RequestChanges {
+                            scope: Some(ChangeScope::Implementation),
+                            ..
+                        })
+                    ),
                 "Select the findings for this correction."
             );
-            let (state, _) = current.context("Missing source attempt.")?;
             for finding_id in finding_ids {
                 findings.push(state.finding_source(finding_id)?);
             }
@@ -615,6 +698,7 @@ fn begin(project: &Path, session: &mut Session, command: Command) -> Result<Exec
         dispatches: Vec::new(),
         extensions: Vec::new(),
         restart: None,
+        review_interventions: Vec::new(),
         operations: BTreeMap::new(),
     };
     execution.reserve(session, Kind::Build, BTreeSet::new())?;
@@ -716,6 +800,12 @@ impl Execution {
                     self.active().is_none(),
                     "Interrupt the stale dispatch before refreshing design."
                 );
+                if let Some((_, attempt)) = Self::current_attempt(session) {
+                    ensure!(
+                        self.pending_reviews(attempt).is_empty(),
+                        "Record the required review intervention before refreshing design."
+                    );
+                }
                 let design =
                     DesignBinding::current(project, session, None, Some(approved_design_revision))?;
                 ensure!(
@@ -729,6 +819,38 @@ impl Execution {
                 };
                 input.validate(project, session)?;
                 self.input = input;
+            }
+            Command::RecordReviewIntervention {
+                attempt_id,
+                snapshot_id,
+                reviews,
+                authorized_by,
+                evidence,
+            } => {
+                ensure!(
+                    self.active().is_none(),
+                    "An active dispatch must settle before recording review intervention."
+                );
+                let (state, attempt) = Self::current_attempt(session)
+                    .context("Missing attempt for review intervention.")?;
+                attempt.match_snapshot(&attempt_id, &snapshot_id)?;
+                attempt.validate_results(project, session)?;
+                ensure!(
+                    attempt.completion.is_none(),
+                    "This attempt is already completed."
+                );
+                text(&authorized_by)?;
+                evidence.validate()?;
+                ensure!(
+                    !reviews.is_empty() && self.pending_reviews(attempt) == reviews,
+                    "Intervention must cite exactly the pending review requirements."
+                );
+                self.review_interventions.push(ReviewIntervention {
+                    origin: AttemptRef::freeze(attempt, &state.policy)?,
+                    reviews,
+                    authorized_by,
+                    evidence,
+                });
             }
             Command::AuthorizeRestart {
                 successor,
@@ -812,6 +934,11 @@ impl Execution {
                     "Candidate must use the dispatch's fixed inputs and policy."
                 );
                 if let Some(origin) = &dispatch.origin {
+                    let (_, prior) = current.context("Missing source attempt.")?;
+                    ensure!(
+                        self.pending_reviews(prior).is_empty(),
+                        "Required review intervention is pending."
+                    );
                     if dispatch.kind == Kind::Correct {
                         ensure!(
                             *candidate_commit != origin.candidate_commit
@@ -1060,7 +1187,12 @@ impl Implementation {
             })
             .context("Finding origin is missing.")?;
         ensure!(
-            source.stage_eligible(stage_id, &self.policy),
+            source.stages.get(&stage_id).is_some_and(|review| {
+                matches!(
+                    review.status,
+                    ReviewStatus::Completed | ReviewStatus::Incomplete
+                ) && source.review_is_bound(review, &self.policy)
+            }),
             "Source finding needs a qualified review."
         );
         Ok(FindingSource {

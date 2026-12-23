@@ -16,7 +16,7 @@ Use this skill with an explicit consuming project and feature ID. Specification 
 
 ## Managed dispatch
 
-When called by `muaddib-feature`, use its reserved dispatch and fixed inputs. Before invoking the Builder or verifier, compare the saved dispatch ID, checkpoint, input binding, worktree and policy. A correction must name the findings saved in the reservation. Recheck the same binding immediately before accepting native output. Store the native ID when the harness supplies it and observe native activity directly on recovery.
+When called by `muaddib-feature`, use its reserved dispatch and fixed inputs. Before invoking the Builder or verifier, compare the saved dispatch ID, checkpoint, input binding, worktree and policy. A correction handoff names the findings saved in the reservation or supplies the sealed source and saved human feedback scoped to implementation. Recheck the same binding immediately before accepting native output. Store the native ID when the harness supplies it and observe native activity directly on recovery.
 
 Deliver `start` with the dispatch ID and current checkpoint. Supply the fixed base, new candidate, spec IDs and design applicability as usual. The managed `begin` event already recorded the policy. Reserve `verify` for the effective attempt before running its checks. Send only empty verification slots and their producers and evidence in `attach` with that verification dispatch ID. Record Builder and verifier metadata from the observed runs. When a dispatch is interrupted, keep useful saved slots and reserve again through the calling workflow.
 

@@ -889,11 +889,15 @@ fn managed_corrections_keep_origin_and_budget_across_attempts() {
             json!([{"findingId":format!("defect-{}",round-1),"rationale":"Verified correction","fixReference":candidate,
                 "evidence":[{"type":"artifact","artifactId":"correction"}]}])
         };
-        let review = f.managed_review(
+        let mut review = f.managed_review(
             &format!("fixture-review-{round}"),
             new_findings,
             resolutions,
         );
+        if round == 0 {
+            review["stages"]["general"]["status"] = json!("incomplete");
+            review["stages"]["general"]["requiredReviews"] = json!([]);
+        }
         if round == 1 {
             let mut reused = review.clone();
             reused["runs"]["reviewer"]["nativeId"] = json!("fixture-review-0");
@@ -970,6 +974,102 @@ fn managed_corrections_keep_origin_and_budget_across_attempts() {
     );
     f.decide(approve()).unwrap();
     f.complete().unwrap();
+}
+
+#[test]
+fn managed_required_review_pauses_retry_and_requires_exact_intervention() {
+    let f = Fixture::new();
+    f.begin_managed().unwrap();
+    f.send(&f.delivery(f.managed_start(&f.candidate))).unwrap();
+    f.reserve("verify").unwrap();
+    f.send(&f.delivery(f.verification())).unwrap();
+    f.reserve("review").unwrap();
+    f.observe("fixture-specialist-pause").unwrap();
+    let mut review = f.managed_review("fixture-specialist-pause", json!([]), json!([]));
+    let required = json!({"general":["human","specialist"]});
+    review["stages"]["general"]["requiredReviews"] = required["general"].clone();
+    fails(
+        f.send(&f.delivery(review.clone())),
+        "must leave the stage incomplete",
+    );
+    review["stages"]["general"]["status"] = json!("incomplete");
+    f.send(&f.delivery(review)).unwrap();
+    f.event(json!({"type":"seal"})).unwrap();
+    let paused = f.attempt();
+    assert_eq!(paused["nextAction"], "await_review_intervention");
+    assert_eq!(paused["managed"]["pendingReviews"], required);
+    fails(f.reserve("retry"), "not the next action");
+    fails(f.reserve("correct"), "not the next action");
+    fails(f.decide(approve()), "Implementation is blocked");
+    assert_eq!(f.attempt(), paused);
+    let content = "Recorded human and specialist review of the presented candidate";
+    let intervention = json!({
+        "type":"record_review_intervention","attemptId":paused["attemptId"],
+        "snapshotId":paused["snapshotId"],"reviews":required,"authorizedBy":"owner",
+        "evidence":{"content":content,"digest":digest(content)}
+    });
+    let mut invalid = intervention.clone();
+    invalid["snapshotId"] = json!("stale");
+    fails(f.command(invalid), "snapshot is stale");
+    let mut partial = intervention.clone();
+    partial["reviews"]["general"] = json!(["human"]);
+    fails(
+        f.command(partial),
+        "exactly the pending review requirements",
+    );
+    let mut changed = intervention.clone();
+    changed["evidence"]["content"] = json!("changed");
+    fails(f.command(changed), "digest does not match");
+    assert_eq!(f.attempt(), paused);
+    let envelope = f.envelope(managed(intervention));
+    let accepted = f.send(&envelope).unwrap();
+    assert_eq!(f.send(&envelope).unwrap(), accepted);
+    assert_eq!(f.attempt()["nextAction"], "dispatch_retry");
+    fails(f.decide(approve()), "Implementation is blocked");
+    f.reserve("retry").unwrap();
+}
+
+#[test]
+fn managed_human_change_requests_route_by_explicit_scope() {
+    for scope in ["implementation", "architecture", "specification", "design"] {
+        let f = Fixture::new();
+        f.begin_managed().unwrap();
+        f.send(&f.delivery(f.managed_start(&f.candidate))).unwrap();
+        f.reserve("verify").unwrap();
+        f.send(&f.delivery(f.verification())).unwrap();
+        f.reserve("review").unwrap();
+        f.observe("fixture-change-request").unwrap();
+        let review = f.managed_review("fixture-change-request", json!([]), json!([]));
+        f.send(&f.delivery(review)).unwrap();
+        f.event(json!({"type":"seal"})).unwrap();
+        let sealed = f.attempt();
+        f.decide(json!({"type":"request_changes","approver":"owner","scope":scope,"feedback":"Adjust the output"})).unwrap();
+        if scope == "implementation" {
+            assert_eq!(f.attempt()["nextAction"], "dispatch_correction");
+            f.reserve("correct").unwrap();
+            let dispatch = f.attempt()["managed"]["dispatch"].clone();
+            assert_eq!(dispatch["origin"]["snapshotId"], sealed["snapshotId"]);
+            assert_eq!(dispatch["findings"], json!([]));
+            assert_eq!(f.attempt()["managed"]["budgets"]["correction"]["used"], 1);
+            fails(
+                f.send(&f.delivery(f.managed_start(&f.candidate))),
+                "new candidate commit",
+            );
+            f.project.write("app.txt", "first\nadjusted\nlast\n");
+            git(&f.project, &["add", "app.txt"]);
+            let candidate = {
+                git(&f.project, &["commit", "-qm", "fix: adjust output"]);
+                git(&f.project, &["rev-parse", "HEAD"])
+            };
+            f.send(&f.delivery(f.managed_start(&candidate))).unwrap();
+            assert_eq!(f.attempt()["nextAction"], "dispatch_verification");
+            assert!(f.attempt()["decision"].is_null());
+        } else {
+            assert_eq!(f.attempt()["nextAction"], "changes_requested");
+            fails(f.reserve("correct"), "not the next action");
+            fails(f.reserve("retry"), "not the next action");
+        }
+    }
 }
 
 #[test]

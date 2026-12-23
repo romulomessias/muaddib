@@ -214,6 +214,15 @@ struct Review {
     waiver_reason: Option<String>,
     findings: Vec<Finding>,
     resolutions: Vec<Resolution>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    required_reviews: Option<BTreeSet<RequiredReview>>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum RequiredReview {
+    Human,
+    Specialist,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -247,6 +256,8 @@ enum Decision {
     RequestChanges {
         approver: String,
         feedback: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scope: Option<ChangeScope>,
     },
     Exception {
         approver: String,
@@ -254,6 +265,15 @@ enum Decision {
         kind: ExceptionKind,
         waivers: BTreeSet<Blocker>,
     },
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum ChangeScope {
+    Implementation,
+    Architecture,
+    Specification,
+    Design,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -550,12 +570,16 @@ impl Attempt {
             matches!(
                 review.status,
                 ReviewStatus::Completed | ReviewStatus::Waived
-            ) && review.check_snapshot_id == self.check_snapshot_id()
-                && self
-                    .runs
-                    .get(&review.run_id)
-                    .is_some_and(|run| run.eligible_reviewer(policy))
+            ) && self.review_is_bound(review, policy)
         })
+    }
+
+    fn review_is_bound(&self, review: &Review, policy: &Policy) -> bool {
+        review.check_snapshot_id == self.check_snapshot_id()
+            && self
+                .runs
+                .get(&review.run_id)
+                .is_some_and(|run| run.eligible_reviewer(policy))
     }
 
     fn validate_results(&self, project: &Path, session: &Session) -> Result<()> {
@@ -695,6 +719,12 @@ impl Review {
     fn validate(&self, stage: Stage, context: &evidence::Context<'_>) -> Result<()> {
         context.producer(&self.run_id, true)?;
         text(&self.summary)?;
+        ensure!(
+            self.required_reviews
+                .as_ref()
+                .is_none_or(|reviews| reviews.is_empty() || self.status == ReviewStatus::Incomplete),
+            "Required human or specialist review must leave the stage incomplete."
+        );
         ensure!(
             evidence::is_digest(&self.check_snapshot_id),
             "Invalid check snapshot ID."
@@ -1008,7 +1038,10 @@ impl Implementation {
                     attempt.decision.is_none(),
                     "A decision already exists for this snapshot."
                 );
-                if let Decision::RequestChanges { approver, feedback } = &decision {
+                if let Decision::RequestChanges {
+                    approver, feedback, ..
+                } = &decision
+                {
                     text(approver)?;
                     text(feedback)?;
                 } else {
