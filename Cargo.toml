@@ -6,7 +6,7 @@ license = "ISC"
 repository = "https://github.com/romulomessias/muaddib"
 description = "Local-first, plugin-first software factory for coding agents."
 publish = false
-include = ["src/**", "tests/**", ".codex/agents/*.toml", ".agents/plugins/marketplace.json", "plugins/**", "Cargo.toml", "Cargo.lock", "README.md", "CHANGELOG.md"]
+include = ["src/**", "tests/**", ".codex/agents/*.toml", ".agents/plugins/marketplace.json", "plugins/**", "docs/*.md", "Cargo.toml", "Cargo.lock", "README.md", "CHANGELOG.md"]
 
 [dependencies]
 anyhow = "1"
