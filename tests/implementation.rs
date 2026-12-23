@@ -895,8 +895,7 @@ fn managed_corrections_keep_origin_and_budget_across_attempts() {
             resolutions,
         );
         if round == 0 {
-            review["stages"]["general"]["status"] = json!("incomplete");
-            review["stages"]["general"]["requiredReviews"] = json!([]);
+            review["stages"]["general"]["status"] = json!("failed");
         }
         if round == 1 {
             let mut reused = review.clone();
@@ -923,6 +922,17 @@ fn managed_corrections_keep_origin_and_budget_across_attempts() {
         }
 
         let original = f.attempt();
+        if round == 0 {
+            assert!(original["blockers"]
+                .as_array()
+                .unwrap()
+                .contains(&json!({"type":"finding","id":"defect-0"})));
+            assert!(original["blockers"]
+                .as_array()
+                .unwrap()
+                .contains(&json!({"type":"review","id":"general"})));
+            fails(f.decide(approve()), "Implementation is blocked");
+        }
         f.command(
             json!({"type":"reserve","kind":"correct","findingIds":[format!("defect-{round}")]}),
         )
@@ -1024,8 +1034,14 @@ fn managed_required_review_pauses_retry_and_requires_exact_intervention() {
     let envelope = f.envelope(managed(intervention));
     let accepted = f.send(&envelope).unwrap();
     assert_eq!(f.send(&envelope).unwrap(), accepted);
-    assert_eq!(f.attempt()["nextAction"], "dispatch_retry");
+    assert_eq!(f.attempt()["nextAction"], "await_retry_disposition");
     fails(f.decide(approve()), "Implementation is blocked");
+    fails(f.reserve("retry"), "not the next action");
+    f.command(transient_failure(
+        &f.attempt(),
+        "Independent reviewer disconnected after the required intervention",
+    ))
+    .unwrap();
     f.reserve("retry").unwrap();
 }
 
@@ -1073,6 +1089,92 @@ fn managed_human_change_requests_route_by_explicit_scope() {
 }
 
 #[test]
+fn managed_unscoped_changes_hold_before_retry_or_finding_correction() {
+    for with_finding in [false, true] {
+        let f = Fixture::new();
+        f.begin_managed().unwrap();
+        f.send(&f.delivery(f.managed_start(&f.candidate))).unwrap();
+        f.reserve("verify").unwrap();
+        let mut verification = f.verification();
+        if !with_finding {
+            verification["checks"]["tests"]["status"] = json!("failed");
+        }
+        f.send(&f.delivery(verification)).unwrap();
+        if with_finding {
+            f.reserve("review").unwrap();
+            f.observe("fixture-unscoped").unwrap();
+            let review = f.managed_review(
+                "fixture-unscoped",
+                json!([finding(
+                    "defect",
+                    "high",
+                    location("candidate", "app.txt", 2),
+                    "changed"
+                )]),
+                json!([]),
+            );
+            f.send(&f.delivery(review)).unwrap();
+        }
+        f.event(json!({"type":"seal"})).unwrap();
+        let decision =
+            json!({"type":"request_changes","approver":"owner","feedback":"Adjust output"});
+        f.decide(decision.clone()).unwrap();
+        let paused = f.attempt();
+        assert_eq!(paused["nextAction"], "changes_requested");
+        assert_eq!(paused["decision"], decision);
+        fails(f.reserve("retry"), "not the next action");
+        fails(f.reserve("correct"), "not the next action");
+        fails(
+            f.command(transient_failure(&paused, "Worker disconnected")),
+            "not awaiting",
+        );
+        let classification = json!({
+            "type":"classify_change_request","attemptId":paused["attemptId"],
+            "snapshotId":paused["snapshotId"],"authorizedBy":"owner","scope":"implementation"
+        });
+        let mut stale = classification.clone();
+        stale["snapshotId"] = json!("stale");
+        fails(f.command(stale), "snapshot is stale");
+        f.command(classification.clone()).unwrap();
+        fails(f.command(classification), "no unclassified change request");
+        assert_eq!(f.attempt()["decision"], decision);
+        assert_eq!(f.attempt()["managed"]["changeScope"], "implementation");
+        f.reserve("correct").unwrap();
+        assert_eq!(f.attempt()["managed"]["budgets"]["transient"]["used"], 0);
+    }
+}
+
+#[test]
+fn managed_failed_required_checks_and_evaluations_await_disposition() {
+    for (group, slot) in [("checks", "tests"), ("evaluations", "acceptance")] {
+        let f = Fixture::new();
+        f.begin_managed().unwrap();
+        f.send(&f.delivery(f.managed_start(&f.candidate))).unwrap();
+        f.reserve("verify").unwrap();
+        let mut verification = f.verification();
+        verification[group][slot]["status"] = json!("failed");
+        f.send(&f.delivery(verification)).unwrap();
+        f.event(json!({"type":"seal"})).unwrap();
+        let paused = f.attempt();
+        assert_eq!(paused["nextAction"], "await_retry_disposition");
+        fails(f.reserve("retry"), "not the next action");
+        fails(f.reserve("correct"), "not the next action");
+        assert_eq!(f.attempt(), paused);
+        f.decide(json!({"type":"request_changes","approver":"owner","feedback":"Fix deterministic failure","scope":"implementation"})).unwrap();
+        f.reserve("correct").unwrap();
+        assert_eq!(f.attempt()["managed"]["budgets"]["transient"]["used"], 0);
+    }
+}
+
+fn transient_failure(attempt: &Value, content: &str) -> Value {
+    json!({
+        "type":"record_transient_failure","attemptId":attempt["attemptId"],
+        "snapshotId":attempt["snapshotId"],"authorizedBy":"owner",
+        "evidence":{"content":content,"digest":digest(content)}
+    })
+}
+
+#[test]
 fn managed_retry_budget_is_consumed_by_reservation_across_processes() {
     let f = Fixture::new();
     f.begin_managed().unwrap();
@@ -1080,9 +1182,24 @@ fn managed_retry_budget_is_consumed_by_reservation_across_processes() {
     for round in 0..=1 {
         f.reserve("verify").unwrap();
         let mut verification = f.verification();
-        verification["checks"]["tests"]["status"] = json!("failed");
+        verification["checks"]["tests"]["status"] = json!("incomplete");
+        verification["checks"]["tests"]["result"] = json!("worker lost connection");
         f.send(&f.delivery(verification)).unwrap();
         f.event(json!({"type":"seal"})).unwrap();
+        let paused = f.attempt();
+        assert_eq!(paused["nextAction"], "await_retry_disposition");
+        fails(f.reserve("retry"), "not the next action");
+        let basis = transient_failure(&paused, "Worker transport log shows a one-off disconnect");
+        let mut invalid = basis.clone();
+        invalid["snapshotId"] = json!("stale");
+        fails(f.command(invalid), "snapshot is stale");
+        let mut invalid = basis.clone();
+        invalid["evidence"]["content"] = json!("changed");
+        fails(f.command(invalid), "digest does not match");
+        assert_eq!(f.attempt(), paused);
+        let event = f.envelope(managed(basis));
+        let classified = f.send(&event).unwrap();
+        assert_eq!(f.send(&event).unwrap(), classified);
         if round == 0 {
             f.reserve("retry").unwrap();
             f.send(&f.delivery(f.managed_start(&f.candidate))).unwrap();
@@ -1094,6 +1211,10 @@ fn managed_retry_budget_is_consumed_by_reservation_across_processes() {
         json!({"used":0,"limit":2})
     );
     fails(f.reserve("retry"), "budget exhausted");
+    f.command(json!({"type":"extend","extension":{
+        "budget":"transient","authorizedBy":"owner","reason":"Repeated worker transport interruption","quantity":1
+    }})).unwrap();
+    f.reserve("retry").unwrap();
 }
 
 #[test]

@@ -14,6 +14,10 @@ pub(crate) struct Execution {
     restart: Option<RestartLink>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     review_interventions: Vec<ReviewIntervention>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    transient_failures: Vec<TransientFailure>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    change_classifications: Vec<ChangeClassification>,
     #[serde(deserialize_with = "unique_map")]
     operations: BTreeMap<String, Value>,
 }
@@ -66,6 +70,32 @@ struct ReviewIntervention {
     reviews: BTreeMap<Stage, BTreeSet<RequiredReview>>,
     authorized_by: String,
     evidence: evidence::Artifact,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TransientFailure {
+    origin: AttemptRef,
+    authorized_by: String,
+    evidence: evidence::Artifact,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ChangeClassification {
+    origin: AttemptRef,
+    authorized_by: String,
+    scope: ChangeScope,
+}
+
+impl AttemptRef {
+    fn matches_sealed(&self, attempt: &Attempt) -> bool {
+        self.attempt_id == attempt.attempt_id
+            && self.candidate_commit == attempt.candidate_commit
+            && self.snapshot_id.is_some()
+            && self.snapshot_id == attempt.snapshot_id
+            && self.snapshot_id.as_deref() == Some(self.evidence_digest.as_str())
+    }
 }
 
 impl AttemptRef {
@@ -196,6 +226,18 @@ pub(super) enum Command {
         authorized_by: String,
         evidence: evidence::Artifact,
     },
+    RecordTransientFailure {
+        attempt_id: String,
+        snapshot_id: String,
+        authorized_by: String,
+        evidence: evidence::Artifact,
+    },
+    ClassifyChangeRequest {
+        attempt_id: String,
+        snapshot_id: String,
+        authorized_by: String,
+        scope: ChangeScope,
+    },
     AuthorizeRestart {
         successor: String,
         authorized_by: String,
@@ -236,7 +278,7 @@ impl Input {
     }
 }
 
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum Next {
     DispatchBuild,
@@ -248,6 +290,7 @@ enum Next {
     SealAttempt,
     AwaitDecision,
     AwaitReviewIntervention,
+    AwaitRetryDisposition,
     ChangesRequested,
     Complete,
     Completed,
@@ -292,6 +335,13 @@ impl Execution {
         for intervention in &self.review_interventions {
             intervention.evidence.validate()?;
         }
+        for failure in &self.transient_failures {
+            text(&failure.authorized_by)?;
+            failure.evidence.validate()?;
+        }
+        for classification in &self.change_classifications {
+            text(&classification.authorized_by)?;
+        }
         Ok(())
     }
 
@@ -328,6 +378,10 @@ impl Execution {
         if self.active().is_some() {
             return Next::RecoverDispatch;
         }
+        self.next_without_dispatch(session)
+    }
+
+    fn next_without_dispatch(&self, session: &Session) -> Next {
         let Some((state, attempt)) = Self::current_attempt(session) else {
             return Next::DispatchBuild;
         };
@@ -363,31 +417,29 @@ impl Execution {
         if !self.pending_reviews(attempt).is_empty() {
             return Next::AwaitReviewIntervention;
         }
+        let scope = self.change_scope(attempt);
         if matches!(
-            attempt.decision,
-            Some(Decision::RequestChanges {
-                scope: Some(ChangeScope::Architecture | ChangeScope::Specification),
-                ..
-            })
-        ) {
+            scope,
+            Some(ChangeScope::Architecture | ChangeScope::Specification)
+        ) || (scope.is_none()
+            && matches!(attempt.decision, Some(Decision::RequestChanges { .. })))
+        {
             return Next::ChangesRequested;
         }
         if changed_design {
             return Next::DispatchRetry;
         }
-        match &attempt.decision {
-            Some(Decision::RequestChanges {
-                scope: Some(ChangeScope::Implementation),
-                ..
-            }) => {
-                return Next::DispatchCorrection;
-            }
-            Some(Decision::RequestChanges { scope: Some(_), .. }) => {
-                return Next::ChangesRequested;
-            }
-            _ => {}
+        match scope {
+            Some(ChangeScope::Implementation) => return Next::DispatchCorrection,
+            Some(_) => return Next::ChangesRequested,
+            None => {}
         }
-        if state.verification_passed(attempt) && !state.open_findings().is_empty() {
+        if state.verification_passed(attempt)
+            && state
+                .open_findings()
+                .into_keys()
+                .any(|id| state.finding_source(id).is_ok())
+        {
             return Next::DispatchCorrection;
         }
         if !state.verification_passed(attempt)
@@ -395,12 +447,28 @@ impl Execution {
                 .iter()
                 .any(|stage| !attempt.stage_eligible(*stage, &state.policy))
         {
-            return Next::DispatchRetry;
-        }
-        if matches!(attempt.decision, Some(Decision::RequestChanges { .. })) {
-            return Next::ChangesRequested;
+            if self
+                .transient_failures
+                .iter()
+                .any(|record| record.origin.matches_sealed(attempt))
+            {
+                return Next::DispatchRetry;
+            }
+            return Next::AwaitRetryDisposition;
         }
         Next::AwaitDecision
+    }
+
+    fn change_scope(&self, attempt: &Attempt) -> Option<ChangeScope> {
+        let Some(Decision::RequestChanges { scope, .. }) = &attempt.decision else {
+            return None;
+        };
+        scope.or_else(|| {
+            self.change_classifications
+                .iter()
+                .find(|record| record.origin.matches_sealed(attempt))
+                .map(|record| record.scope)
+        })
     }
 
     fn pending_reviews(&self, attempt: &Attempt) -> BTreeMap<Stage, BTreeSet<RequiredReview>> {
@@ -487,6 +555,7 @@ impl Execution {
             "dispatch": self.active(),
             "pause": self.dispatches.last().and_then(|d| d.interrupted.as_ref()),
             "pendingReviews": pending_reviews,
+            "changeScope": attempt.and_then(|attempt| self.change_scope(attempt)),
             "bindingError": input_error, "inputError": result_error, "budgetBlocked": budget_blocked,
             "budgets": {
                 "correction": {"used": self.used(Budget::Correction), "limit": self.limit(Budget::Correction)},
@@ -521,13 +590,7 @@ impl Execution {
             let (state, attempt) = current.context("Missing source attempt.")?;
             ensure!(
                 !finding_ids.is_empty()
-                    || matches!(
-                        attempt.decision,
-                        Some(Decision::RequestChanges {
-                            scope: Some(ChangeScope::Implementation),
-                            ..
-                        })
-                    ),
+                    || self.change_scope(attempt) == Some(ChangeScope::Implementation),
                 "Select the findings for this correction."
             );
             for finding_id in finding_ids {
@@ -699,6 +762,8 @@ fn begin(project: &Path, session: &mut Session, command: Command) -> Result<Exec
         extensions: Vec::new(),
         restart: None,
         review_interventions: Vec::new(),
+        transient_failures: Vec::new(),
+        change_classifications: Vec::new(),
         operations: BTreeMap::new(),
     };
     execution.reserve(session, Kind::Build, BTreeSet::new())?;
@@ -852,6 +917,56 @@ impl Execution {
                     evidence,
                 });
             }
+            Command::RecordTransientFailure {
+                attempt_id,
+                snapshot_id,
+                authorized_by,
+                evidence,
+            } => {
+                let (state, attempt) = Self::current_attempt(session)
+                    .context("Missing attempt for transient failure disposition.")?;
+                attempt.match_snapshot(&attempt_id, &snapshot_id)?;
+                attempt.validate_results(project, session)?;
+                ensure!(
+                    self.next(session) == Next::AwaitRetryDisposition,
+                    "This snapshot is not awaiting transient failure disposition."
+                );
+                text(&authorized_by)?;
+                evidence.validate()?;
+                self.transient_failures.push(TransientFailure {
+                    origin: AttemptRef::freeze(attempt, &state.policy)?,
+                    authorized_by,
+                    evidence,
+                });
+            }
+            Command::ClassifyChangeRequest {
+                attempt_id,
+                snapshot_id,
+                authorized_by,
+                scope,
+            } => {
+                ensure!(
+                    self.active().is_none(),
+                    "An active dispatch must settle before classifying a change request."
+                );
+                let (state, attempt) = Self::current_attempt(session)
+                    .context("Missing attempt for change classification.")?;
+                attempt.match_snapshot(&attempt_id, &snapshot_id)?;
+                attempt.validate_results(project, session)?;
+                ensure!(
+                    matches!(
+                        attempt.decision,
+                        Some(Decision::RequestChanges { scope: None, .. })
+                    ) && self.change_scope(attempt).is_none(),
+                    "This snapshot has no unclassified change request."
+                );
+                text(&authorized_by)?;
+                self.change_classifications.push(ChangeClassification {
+                    origin: AttemptRef::freeze(attempt, &state.policy)?,
+                    authorized_by,
+                    scope,
+                });
+            }
             Command::AuthorizeRestart {
                 successor,
                 authorized_by,
@@ -938,6 +1053,10 @@ impl Execution {
                     ensure!(
                         self.pending_reviews(prior).is_empty(),
                         "Required review intervention is pending."
+                    );
+                    ensure!(
+                        self.next_without_dispatch(session).kind() == Some(dispatch.kind),
+                        "Interrupt this dispatch and record the disposition for its source snapshot."
                     );
                     if dispatch.kind == Kind::Correct {
                         ensure!(
@@ -1190,7 +1309,7 @@ impl Implementation {
             source.stages.get(&stage_id).is_some_and(|review| {
                 matches!(
                     review.status,
-                    ReviewStatus::Completed | ReviewStatus::Incomplete
+                    ReviewStatus::Completed | ReviewStatus::Incomplete | ReviewStatus::Failed
                 ) && source.review_is_bound(review, &self.policy)
             }),
             "Source finding needs a qualified review."
