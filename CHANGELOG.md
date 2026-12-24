@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.4.0](https://github.com/romulomessias/muaddib/compare/v0.3.0...v0.4.0) (2026-12-24)
+
+
+### Features
+
+* add the independent native codex reviewer ([#27](https://github.com/romulomessias/muaddib/issues/27)) ([776a20c](https://github.com/romulomessias/muaddib/commit/776a20c3f07b5d9dc92b2f11766ed064bedd8b04))
+* add the native codex builder ([#26](https://github.com/romulomessias/muaddib/issues/26)) ([376837a](https://github.com/romulomessias/muaddib/commit/376837abebde4899d9daae8f0fe872a820646542))
+* orchestrate bounded implementation review (rom-124) ([#28](https://github.com/romulomessias/muaddib/issues/28)) ([9b1ab0a](https://github.com/romulomessias/muaddib/commit/9b1ab0ae7e006b1740bc74b7b01a8a96c3cc68a3))
+* persist revision-bound implementation results ([#24](https://github.com/romulomessias/muaddib/issues/24)) ([b46996a](https://github.com/romulomessias/muaddib/commit/b46996a25ae891a0149b72e9b4678639b738d466))
+
 ## [0.3.0](https://github.com/romulomessias/muaddib/compare/v0.2.0...v0.3.0) (2026-12-21)
 
 
