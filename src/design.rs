@@ -842,3 +842,12 @@ pub(crate) fn approved_revision(project: &Path, id: &str) -> Result<Option<Appro
         fingerprint: candidate.fingerprint.clone(),
     }))
 }
+
+pub(crate) fn approved_handoff(project: &Path, id: &str) -> Result<Vec<u8>> {
+    let path = storage::session_path(project, "design-sessions", id)?;
+    let session = load(&path, id)?;
+    let path = session
+        .handoff
+        .context("The approved design needs a saved handoff.")?;
+    Ok(fs::read(project.join(path))?)
+}

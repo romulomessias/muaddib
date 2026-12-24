@@ -9,7 +9,7 @@ use std::{
     process::ExitCode,
 };
 
-const USAGE: &str = "Usage: muaddib setup | design <project> <feature-id> [event.json] | design-fingerprint <project> <elyx-project> <screen.elyx> <screen-ref> | record-spec <project> <feature-id> <spec.json> | revise-spec <project> <feature-id> <spec.json> <base-spec-hash> <base-version-id> | list <project> | resume <project> <feature-id> | status <project> <feature-id> | approve <project> <feature-id> <spec-hash> <version-id> | request-changes <project> <feature-id> <spec-hash> <version-id> <feedback> | implementation <project> <feature-id> [event.json] | progress <project> <feature-id> <not_started|in_progress|completed>";
+const USAGE: &str = "Usage: muaddib setup | design <project> <feature-id> [event.json] | design-fingerprint <project> <elyx-project> <screen.elyx> <screen-ref> | record-spec <project> <feature-id> <spec.json> [predecessor-feature-id] | revise-spec <project> <feature-id> <spec.json> <base-spec-hash> <base-version-id> | list <project> | resume <project> <feature-id> | status <project> <feature-id> | approve <project> <feature-id> <spec-hash> <version-id> | request-changes <project> <feature-id> <spec-hash> <version-id> <feedback> | implementation <project> <feature-id> [event.json] | progress <project> <feature-id> <not_started|in_progress|completed>";
 
 fn emit(value: &impl Serialize) -> Result<()> {
     let mut out = io::stdout().lock();
@@ -118,6 +118,12 @@ fn commands(a: &[&str]) -> Result<()> {
         ["record-spec", _, id, file] if !id.is_empty() && !file.is_empty() => {
             let spec = spec::validate(storage::read_json::<Value>(Path::new(file))?)?;
             emit(&session::create(&project, id, spec)?.present(&project))
+        }
+        ["record-spec", _, id, file, predecessor]
+            if [id, file, predecessor].iter().all(|s| !s.is_empty()) =>
+        {
+            let spec = spec::validate(storage::read_json::<Value>(Path::new(file))?)?;
+            emit(&session::create_successor(&project, id, spec, predecessor)?.present(&project))
         }
         ["revise-spec", _, id, file, hash, version]
             if [id, file, hash, version].iter().all(|s| !s.is_empty()) =>

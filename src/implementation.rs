@@ -1,4 +1,5 @@
 mod evidence;
+pub(crate) mod managed;
 mod revision;
 
 use crate::{
@@ -108,6 +109,9 @@ enum Role {
 #[serde(rename_all = "snake_case")]
 enum Control {
     Context,
+    Read,
+    Delegation,
+    Worktree,
     Write,
     Shell,
     Network,
@@ -130,6 +134,7 @@ struct EffectiveControl {
 #[serde(rename_all = "snake_case")]
 enum Restriction {
     Independent,
+    ScopedRead,
     ReadOnly,
     Disabled,
     Unrestricted,
@@ -209,6 +214,15 @@ struct Review {
     waiver_reason: Option<String>,
     findings: Vec<Finding>,
     resolutions: Vec<Resolution>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    required_reviews: Option<BTreeSet<RequiredReview>>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum RequiredReview {
+    Human,
+    Specialist,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -242,6 +256,8 @@ enum Decision {
     RequestChanges {
         approver: String,
         feedback: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scope: Option<ChangeScope>,
     },
     Exception {
         approver: String,
@@ -249,6 +265,15 @@ enum Decision {
         kind: ExceptionKind,
         waivers: BTreeSet<Blocker>,
     },
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum ChangeScope {
+    Implementation,
+    Architecture,
+    Specification,
+    Design,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -277,6 +302,8 @@ enum Blocker {
 pub(crate) struct Mutation {
     op_id: String,
     expected_checkpoint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    dispatch_id: Option<String>,
     event: Action,
 }
 
@@ -288,6 +315,9 @@ pub(crate) struct Mutation {
     deny_unknown_fields
 )]
 enum Action {
+    Managed {
+        command: managed::Command,
+    },
     Start {
         base_commit: String,
         candidate_commit: String,
@@ -540,12 +570,16 @@ impl Attempt {
             matches!(
                 review.status,
                 ReviewStatus::Completed | ReviewStatus::Waived
-            ) && review.check_snapshot_id == self.check_snapshot_id()
-                && self
-                    .runs
-                    .get(&review.run_id)
-                    .is_some_and(|run| run.eligible_reviewer(policy))
+            ) && self.review_is_bound(review, policy)
         })
+    }
+
+    fn review_is_bound(&self, review: &Review, policy: &Policy) -> bool {
+        review.check_snapshot_id == self.check_snapshot_id()
+            && self
+                .runs
+                .get(&review.run_id)
+                .is_some_and(|run| run.eligible_reviewer(policy))
     }
 
     fn validate_results(&self, project: &Path, session: &Session) -> Result<()> {
@@ -686,6 +720,12 @@ impl Review {
         context.producer(&self.run_id, true)?;
         text(&self.summary)?;
         ensure!(
+            self.required_reviews
+                .as_ref()
+                .is_none_or(|reviews| reviews.is_empty() || self.status == ReviewStatus::Incomplete),
+            "Required human or specialist review must leave the stage incomplete."
+        );
+        ensure!(
             evidence::is_digest(&self.check_snapshot_id),
             "Invalid check snapshot ID."
         );
@@ -770,6 +810,17 @@ impl Review {
 }
 
 pub(crate) fn apply(project: &Path, session: &mut Session, mutation: Mutation) -> Result<bool> {
+    if session.managed_execution.is_some() || matches!(&mutation.event, Action::Managed { .. }) {
+        return managed::apply(project, session, mutation);
+    }
+    ensure!(
+        mutation.dispatch_id.is_none(),
+        "No managed dispatch exists."
+    );
+    apply_attempt(project, session, mutation)
+}
+
+fn apply_attempt(project: &Path, session: &mut Session, mutation: Mutation) -> Result<bool> {
     check_uuid(&mutation.op_id)?;
     let normalized = evidence::canonical(serde_json::to_value(&mutation)?);
     if let Some(previous) = session
@@ -801,20 +852,12 @@ pub(crate) fn apply(project: &Path, session: &mut Session, mutation: Mutation) -
         policy,
     } = mutation.event
     {
-        let actual_design = design::approved_revision(project, &session.feature_id)?;
-        let design_binding = match (
-            actual_design,
+        let design_binding = DesignBinding::current(
+            project,
+            session,
             design_not_applicable,
             approved_design_revision,
-        ) {
-            (None, Some(reason), None) => DesignBinding::NotApplicable { reason },
-            (Some(approved), None, Some(expected)) if approved.revision == expected => {
-                DesignBinding::Approved(approved)
-            }
-            _ => anyhow::bail!(
-                "Explicit design applicability or the exact approved revision is required."
-            ),
-        };
+        )?;
         let attempt = Attempt {
             attempt_id: new_uuid(),
             sequence: session
@@ -854,24 +897,9 @@ pub(crate) fn apply(project: &Path, session: &mut Session, mutation: Mutation) -
                 state.attempts.push(attempt);
             }
             None => {
-                let mut policy =
-                    policy.context("Confirm the verification policy on the first attempt.")?;
-                text(&policy.confirmed_by)?;
-                ensure!(
-                    !policy.checks.is_empty(),
-                    "At least one project check is required."
-                );
-                for (id, expected) in policy.checks.iter().chain(&policy.evaluations) {
-                    text(id)?;
-                    text(expected)?;
-                }
-                for (id, baseline) in CONTROLS {
-                    let required = *policy.review_controls.entry(id).or_insert(baseline);
-                    ensure!(
-                        satisfies(id, required, baseline),
-                        "Review controls cannot relax the required baseline."
-                    );
-                }
+                let policy = policy
+                    .context("Confirm the verification policy on the first attempt.")?
+                    .confirmed()?;
                 session.implementation = Some(Implementation {
                     schema_version: Version::V1,
                     checkpoint: new_uuid(),
@@ -907,7 +935,7 @@ impl Implementation {
             self.attempts[index].validate_binding(project, session)?;
         }
         match action {
-            Action::Start { .. } => unreachable!(),
+            Action::Start { .. } | Action::Managed { .. } => unreachable!(),
             Action::Attach {
                 attempt_id,
                 runs,
@@ -1010,7 +1038,10 @@ impl Implementation {
                     attempt.decision.is_none(),
                     "A decision already exists for this snapshot."
                 );
-                if let Decision::RequestChanges { approver, feedback } = &decision {
+                if let Decision::RequestChanges {
+                    approver, feedback, ..
+                } = &decision
+                {
                     text(approver)?;
                     text(feedback)?;
                 } else {
@@ -1091,4 +1122,56 @@ fn satisfies(control: Control, effective: Restriction, required: Restriction) ->
         || (control == Control::Shell
             && effective == Restriction::Disabled
             && required == Restriction::ReadOnly)
+}
+
+impl DesignBinding {
+    fn current(
+        project: &Path,
+        session: &Session,
+        design_not_applicable: Option<String>,
+        approved_design_revision: Option<String>,
+    ) -> Result<Self> {
+        let actual_design = design::approved_revision(project, &session.feature_id)?;
+        let binding = match (
+            actual_design,
+            design_not_applicable,
+            approved_design_revision,
+        ) {
+            (None, Some(reason), None) => Self::NotApplicable { reason },
+            (Some(approved), None, Some(expected)) if approved.revision == expected => {
+                Self::Approved(approved)
+            }
+            _ => anyhow::bail!(
+                "Explicit design applicability or the exact approved revision is required."
+            ),
+        };
+
+        if let Self::NotApplicable { reason } = &binding {
+            text(reason)?;
+        }
+        Ok(binding)
+    }
+}
+
+impl Policy {
+    fn confirmed(mut self) -> Result<Self> {
+        text(&self.confirmed_by)?;
+        ensure!(
+            !self.checks.is_empty(),
+            "At least one project check is required."
+        );
+        for (id, expected) in self.checks.iter().chain(&self.evaluations) {
+            text(id)?;
+            text(expected)?;
+        }
+        for (id, baseline) in CONTROLS {
+            let required = *self.review_controls.entry(id).or_insert(baseline);
+            ensure!(
+                satisfies(id, required, baseline),
+                "Review controls cannot relax the required baseline."
+            );
+        }
+
+        Ok(self)
+    }
 }

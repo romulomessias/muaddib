@@ -471,3 +471,102 @@ fn resumes_legacy_json_and_approves_without_rewriting_on_read() {
     }
     assert_eq!(p.status("legacy")["phase"], "approved");
 }
+
+#[test]
+fn managed_restart_preserves_predecessor_and_requires_fresh_approval() {
+    let p = Project::new();
+    let path = ".muaddib/sessions/task.json";
+    let git = |args: &[&str]| {
+        success(
+            Command::new("git")
+                .current_dir(p.path())
+                .args([
+                    "-c",
+                    "user.name=Fixture",
+                    "-c",
+                    "user.email=fixture@example.test",
+                    "-c",
+                    "commit.gpgSign=false",
+                ])
+                .args(args),
+        )
+        .trim()
+        .to_owned()
+    };
+    git(&["init", "-q"]);
+    git(&["commit", "--allow-empty", "-qm", "base"]);
+    let base = git(&["rev-parse", "HEAD"]);
+    p.create("task", "Original");
+    let original = p.approve("task");
+    let command = |checkpoint: &Value, command: Value| {
+        p.input(
+            "implementation",
+            "task",
+            &json!({
+                "opId":uuid::Uuid::new_v4().to_string(),"expectedCheckpoint":checkpoint,
+                "event":{"type":"managed","command":command}
+            }),
+            &[],
+        )
+    };
+    let started = command(&Value::Null, json!({
+        "type":"begin","baseCommit":base,"worktree":p.path(),"pullRequest":"https://example.test/pull/1",
+        "specHash":original["specHash"],"versionId":original["versionId"],
+        "designNotApplicable":"CLI only","policy":{"confirmedBy":"owner","checks":{"test":"cargo test"},"evaluations":{}}
+    })).unwrap();
+    fails(
+        p.decide("task", &original, Some("Revise architecture")),
+        INVALID,
+    );
+    let spec_path = p.file("successor.json");
+    p.write(
+        "successor.json",
+        serde_json::to_vec(&spec("Revised architecture")).unwrap(),
+    );
+    let successor = || {
+        p.run(
+            "record-spec",
+            &["task-v2", spec_path.to_str().unwrap(), "task"],
+        )
+    };
+    fails(successor(), "no restart authorization");
+
+    let previous = fs::read(p.file(path)).unwrap();
+    let mut drift: Value = serde_json::from_slice(&previous).unwrap();
+    drift["versionId"] = json!(uuid::Uuid::new_v4().to_string());
+    p.write(path, serde_json::to_vec(&drift).unwrap());
+    let status = p.status("task");
+    assert_eq!(status["implementationStatus"]["nextAction"], "blocked");
+    assert_eq!(
+        status["implementationStatus"]["managed"]["bindingError"],
+        "The approved specification changed."
+    );
+    p.write(path, previous);
+
+    let interrupted = command(&started["implementationStatus"]["checkpoint"], json!({
+        "type":"interrupt","dispatchId":started["implementationStatus"]["managed"]["dispatch"]["dispatchId"],
+        "reason":"Architecture requires a new specification."
+    })).unwrap();
+    let authorized = command(&interrupted["implementationStatus"]["checkpoint"], json!({
+        "type":"authorize_restart","successor":"task-v2","authorizedBy":"owner","reason":"Revise the approved architecture."
+    })).unwrap();
+    assert_eq!(
+        authorized["implementationStatus"]["nextAction"],
+        "restart_authorized"
+    );
+    let restarted = successor().unwrap();
+    assert_eq!(restarted["phase"], "awaiting_approval");
+    assert_eq!(restarted["restartedFrom"]["predecessor"], "task");
+    assert_eq!(
+        restarted["restartedFrom"]["association"]["worktree"],
+        json!(p.path())
+    );
+    assert_eq!(
+        restarted["restartedFrom"]["association"]["pullRequest"],
+        "https://example.test/pull/1"
+    );
+    assert_eq!(p.status("task"), authorized);
+    fails(p.decide("task-v2", &original, None), INVALID);
+    p.decide("task-v2", &restarted, None).unwrap();
+    fails(successor(), "EEXIST");
+}

@@ -40,6 +40,11 @@ pub(super) struct Artifact {
 }
 
 impl Artifact {
+    pub(super) fn parse<T: serde::de::DeserializeOwned>(&self) -> Result<T> {
+        self.validate()?;
+        Ok(serde_json::from_str(&self.content)?)
+    }
+
     pub fn validate(&self) -> Result<()> {
         text(&self.content)?;
         ensure!(
@@ -218,6 +223,13 @@ pub(super) struct Resolution {
 }
 
 impl Resolution {
+    pub(super) fn confirms(&self, artifact_id: &str) -> bool {
+        self.fix_reference.is_some()
+            && self.evidence.contains(&Evidence::Artifact {
+                artifact_id: artifact_id.to_owned(),
+            })
+    }
+
     pub fn validate(&self, context: &Context<'_>) -> Result<()> {
         text(&self.finding_id)?;
         text(&self.rationale)?;
