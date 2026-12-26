@@ -38,7 +38,7 @@ Use the same project and feature ID when you return to a feature. Sessions are s
 | The saved design and its review status | `muaddib design <project> <feature-id>` |
 | The candidate commit, recorded checks, findings, and approval blockers | `muaddib implementation <project> <feature-id>` |
 
-See the [CLI reference](docs/cli-reference.md) for command output and event payloads. The [Reviewer validation report](docs/reviewer-validation.md) describes the tested runtime and its limitations.
+See the [CLI reference](plugins/muaddib/docs/cli-reference.md) for command output and event payloads. The [Reviewer validation report](docs/reviewer-validation.md) describes the tested runtime and its limitations.
 
 ## Update
 
