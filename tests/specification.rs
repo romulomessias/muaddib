@@ -10,6 +10,65 @@ use std::{
 };
 
 #[test]
+fn lists_and_updates_existing_local_features_alongside_new_global_features() {
+    let project = Project::new();
+    let original = project.create("older", "Existing feature");
+    assert!(!project.file(".muaddib").exists());
+    let local_file = project.file(".muaddib/sessions/older.json");
+    fs::create_dir_all(local_file.parent().unwrap()).unwrap();
+    fs::rename(project.state_file("sessions/older.json"), &local_file).unwrap();
+
+    project.create("newer", "New feature");
+    assert!(project.state_file("sessions/newer.json").is_file());
+    assert!(!project.file(".muaddib/sessions/newer.json").exists());
+    let list = project.run("list", &[]).unwrap();
+    assert_eq!(list[0]["featureId"], "newer");
+    assert_eq!(list[1]["versionId"], original["versionId"]);
+    assert_eq!(project.approve("older")["phase"], "approved");
+    assert!(!project.state_file("sessions/older.json").exists());
+
+    fs::copy(&local_file, project.state_file("sessions/older.json")).unwrap();
+    fails(
+        project.run("resume", &["older"]),
+        "both global and project-local state",
+    );
+}
+
+#[test]
+fn same_named_projects_keep_separate_features_under_one_state_root() {
+    let fixture = Project::new();
+    for parent in ["first", "second"] {
+        let project = fixture.file(&format!("{parent}/stade"));
+        fs::create_dir_all(&project).unwrap();
+        let input = fixture.file(&format!("{parent}/spec.json"));
+        fs::write(&input, serde_json::to_vec(&spec(parent)).unwrap()).unwrap();
+        reply(output(
+            Command::new(CLI)
+                .env("MUADDIB_STATE_DIR", fixture.state_root.path())
+                .arg("record-spec")
+                .arg(&project)
+                .arg("same-id")
+                .arg(input),
+        ))
+        .unwrap();
+        assert!(!project.join(".muaddib").exists());
+    }
+    for parent in ["first", "second"] {
+        let project = fixture.file(&format!("{parent}/stade"));
+        let result = reply(output(
+            Command::new(CLI)
+                .env("MUADDIB_STATE_DIR", fixture.state_root.path())
+                .arg("resume")
+                .arg(project)
+                .arg("same-id"),
+        ))
+        .unwrap();
+        assert_eq!(result["spec"]["summary"], parent);
+    }
+    assert_eq!(fs::read_dir(fixture.state_root.path()).unwrap().count(), 2);
+}
+
+#[test]
 fn cli_reports_next_action_across_lifecycle() {
     let p = Project::new();
     let original = p.create("task", "Original");
@@ -33,7 +92,7 @@ fn cli_reports_next_action_across_lifecycle() {
     );
     assert_eq!(p.status("task")["nextAction"], "complete");
     assert!(p
-        .read_json(".muaddib/sessions/task.json")
+        .read_state_json("sessions/task.json")
         .get("nextAction")
         .is_none());
 }
@@ -134,13 +193,13 @@ fn targeted_resume_distinguishes_absence_invalid_and_presentation() {
     );
     assert_eq!(p.run("resume", &["task"]).unwrap(), requested);
     fails(p.decide("task", &original, None), INVALID);
-    let path = ".muaddib/sessions/task.json";
-    let mut saved = p.read_json(path);
+    let path = "sessions/task.json";
+    let mut saved = p.read_state_json(path);
     assert!(saved.get("presentation").is_none());
     saved["spec"]["summary"] = json!("tampered");
-    p.write_json(path, &saved);
+    p.write_state_json(path, &saved);
     fails(p.run("resume", &["task"]), "spec changed");
-    p.write(path, "{");
+    p.write_state(path, "{");
     fails(p.run("resume", &["task"]), "");
 }
 
@@ -156,10 +215,10 @@ fn decisions_survive_reload_and_protect_saved_spec() {
     let approved = p.approve("task");
     assert_eq!(p.status("task")["phase"], "approved");
     fails(p.decide("task", &approved, None), INVALID);
-    let path = ".muaddib/sessions/task.json";
-    let mut value = p.read_json(path);
+    let path = "sessions/task.json";
+    let mut value = p.read_state_json(path);
     value["spec"]["summary"] = json!("Altered");
-    p.write_json(path, &value);
+    p.write_state_json(path, &value);
     fails(p.run("status", &["task"]), "spec changed");
 }
 
@@ -236,7 +295,7 @@ fn concurrent_creation_preserves_one_complete_session() {
         .unwrap()
         .contains("EEXIST"));
     assert!(["First", "Second"].contains(&string(&p.status("task")["spec"]["summary"])));
-    let files: Vec<_> = fs::read_dir(p.file(".muaddib/sessions"))
+    let files: Vec<_> = fs::read_dir(p.state_file("sessions"))
         .unwrap()
         .map(|e| e.unwrap().file_name())
         .collect();
@@ -261,9 +320,9 @@ fn legacy_progress_cannot_reset_complete_or_reopen() {
     p.create("direct", "Other");
     p.approve("direct");
     fails(p.progress("direct", "completed"), INVALID);
-    let mut legacy = p.read_json(".muaddib/sessions/direct.json");
+    let mut legacy = p.read_state_json("sessions/direct.json");
     legacy["implementationProgress"] = json!("completed");
-    p.write_json(".muaddib/sessions/direct.json", &legacy);
+    p.write_state_json("sessions/direct.json", &legacy);
     assert_eq!(
         p.status("direct")["implementationStatus"]["completion"],
         "legacy_unverified"
@@ -293,7 +352,7 @@ fn killed_updater_releases_lock_preserves_json_and_allows_retry() {
         .args(["--exact", "lock_holder_process", "--ignored", "--nocapture"])
         .env(
             "MUADDIB_TEST_LOCK",
-            p.file(".muaddib/sessions/task.json.lock.sqlite"),
+            p.state_file("sessions/task.json.lock.sqlite"),
         )
         .stdout(Stdio::piped())
         .spawn()
@@ -322,10 +381,7 @@ fn killed_updater_releases_lock_preserves_json_and_allows_retry() {
     assert_eq!(p.run("list", &[]).unwrap(), json!([before]));
     holder.0.kill().unwrap();
     holder.0.wait().unwrap();
-    assert_eq!(
-        p.read_json(".muaddib/sessions/task.json"),
-        persisted(&before)
-    );
+    assert_eq!(p.read_state_json("sessions/task.json"), persisted(&before));
     assert_eq!(p.approve("task")["phase"], "approved");
     assert_eq!(p.run("list", &[]).unwrap()[0]["featureId"], "task");
 }
@@ -420,11 +476,11 @@ fn reverted_content_is_new_version_rejecting_old_decisions_and_revisions() {
 fn missing_version_is_rejected_without_changing_file() {
     let p = Project::new();
     p.create("task", "Existing");
-    let path = ".muaddib/sessions/task.json";
-    let mut invalid = p.read_json(path);
+    let path = "sessions/task.json";
+    let mut invalid = p.read_state_json(path);
     invalid.as_object_mut().unwrap().remove("versionId");
     let bytes = serde_json::to_vec(&invalid).unwrap();
-    p.write(path, &bytes);
+    p.write_state(path, &bytes);
     fails(p.run("status", &["task"]), "");
     fails(
         p.run(
@@ -433,7 +489,7 @@ fn missing_version_is_rejected_without_changing_file() {
         ),
         "",
     );
-    assert_eq!(fs::read(p.file(path)).unwrap(), bytes);
+    assert_eq!(fs::read(p.state_file(path)).unwrap(), bytes);
 }
 
 #[test]
@@ -475,7 +531,7 @@ fn resumes_legacy_json_and_approves_without_rewriting_on_read() {
 #[test]
 fn managed_restart_preserves_predecessor_and_requires_fresh_approval() {
     let p = Project::new();
-    let path = ".muaddib/sessions/task.json";
+    let path = "sessions/task.json";
     let git = |args: &[&str]| {
         success(
             Command::new("git")
@@ -531,17 +587,17 @@ fn managed_restart_preserves_predecessor_and_requires_fresh_approval() {
     };
     fails(successor(), "no restart authorization");
 
-    let previous = fs::read(p.file(path)).unwrap();
+    let previous = fs::read(p.state_file(path)).unwrap();
     let mut drift: Value = serde_json::from_slice(&previous).unwrap();
     drift["versionId"] = json!(uuid::Uuid::new_v4().to_string());
-    p.write(path, serde_json::to_vec(&drift).unwrap());
+    p.write_state(path, serde_json::to_vec(&drift).unwrap());
     let status = p.status("task");
     assert_eq!(status["implementationStatus"]["nextAction"], "blocked");
     assert_eq!(
         status["implementationStatus"]["managed"]["bindingError"],
         "The approved specification changed."
     );
-    p.write(path, previous);
+    p.write_state(path, previous);
 
     let interrupted = command(&started["implementationStatus"]["checkpoint"], json!({
         "type":"interrupt","dispatchId":started["implementationStatus"]["managed"]["dispatch"]["dispatchId"],

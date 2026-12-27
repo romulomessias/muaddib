@@ -6,7 +6,7 @@ use crate::{
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::{fs, path::Path};
+use std::{collections::BTreeSet, fs, path::Path};
 use uuid::Uuid;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -222,19 +222,20 @@ pub fn resume(project: &Path, id: &str) -> Result<Option<Session>> {
 }
 pub fn list(project: &Path) -> Result<Vec<Session>> {
     storage::project_directory(project)?;
-    let entries = match fs::read_dir(project.join(".muaddib").join("sessions")) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(e.into()),
-    };
-    let mut ids = Vec::new();
-    for entry in entries {
-        let name = entry?.file_name();
-        if let Some(id) = name.to_str().and_then(|n| n.strip_suffix(".json")) {
-            ids.push(id.to_owned());
+    let mut ids = BTreeSet::new();
+    for directory in storage::state_directories(project)? {
+        let entries = match fs::read_dir(directory.join("sessions")) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e.into()),
+        };
+        for entry in entries {
+            let name = entry?.file_name();
+            if let Some(id) = name.to_str().and_then(|n| n.strip_suffix(".json")) {
+                ids.insert(id.to_owned());
+            }
         }
     }
-    ids.sort();
     ids.iter().map(|id| load(project, id)).collect()
 }
 fn change(
