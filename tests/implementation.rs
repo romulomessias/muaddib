@@ -743,16 +743,6 @@ impl Fixture {
         let run = &mut review["runs"]["reviewer"];
         run["harness"] = json!("codex");
         run["nativeId"] = json!(native_id);
-        for (name, scope) in [
-            ("read", "scoped_read"),
-            ("delegation", "disabled"),
-            ("worktree", "disabled"),
-        ] {
-            run["controls"][name] = json!({
-                "requested":scope,"effective":"enforced","scope":scope,"mechanism":"fixture runtime",
-                "source":"native","evidence":{"type":"artifact","artifactId":"verifications"},"limitations":[]
-            });
-        }
         review
     }
 }
@@ -820,7 +810,7 @@ fn managed_dispatch_recovers_empty_slots_and_rejects_stale_review_inputs() {
     fails(f.send(&delivery), "Review inputs changed");
     f.project.write(SESSION, saved);
     let mut uncertain = review.clone();
-    uncertain["runs"]["reviewer"]["controls"]["worktree"]["effective"] = json!("unknown");
+    uncertain["runs"]["reviewer"]["controls"]["context"]["effective"] = json!("unknown");
     fails(
         f.send(&f.delivery(uncertain)),
         "proven native Codex controls",
