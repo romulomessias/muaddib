@@ -741,12 +741,18 @@ fn begin(project: &Path, session: &mut Session, command: Command) -> Result<Exec
     };
     input.validate(project, session)?;
     revision::validate(project, &base_commit, &base_commit)?;
-    let mut policy = policy.confirmed()?;
-    for (control, baseline) in MANAGED_CONTROLS {
-        let required = *policy.review_controls.entry(control).or_insert(baseline);
+    let policy = policy.confirmed()?;
+    for (control, required_scope) in [
+        (Control::Read, Restriction::ScopedRead),
+        (Control::Delegation, Restriction::Disabled),
+        (Control::Worktree, Restriction::Disabled),
+    ] {
         ensure!(
-            required == baseline,
-            "Managed review controls cannot relax the baseline."
+            policy
+                .review_controls
+                .get(&control)
+                .is_none_or(|scope| *scope == required_scope),
+            "Invalid scope for an optional managed review control."
         );
     }
     let mut execution = Execution {
@@ -770,12 +776,6 @@ fn begin(project: &Path, session: &mut Session, command: Command) -> Result<Exec
     session.policy(WorkflowEvent::StartImplementation)?;
     Ok(execution)
 }
-
-const MANAGED_CONTROLS: [(Control, Restriction); 3] = [
-    (Control::Read, Restriction::ScopedRead),
-    (Control::Delegation, Restriction::Disabled),
-    (Control::Worktree, Restriction::Disabled),
-];
 
 impl Execution {
     fn command(&mut self, project: &Path, session: &Session, command: Command) -> Result<()> {
