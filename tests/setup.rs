@@ -161,6 +161,7 @@ fn package_contains_executable_marketplace_skills_and_agents() {
         ".codex/agents/designer.toml",
         ".codex/agents/builder.toml",
         "plugins/muaddib/agents/reviewer.toml",
+        "plugins/muaddib/docs/cli-reference.md",
         "plugins/muaddib/skills/muaddib-review/SKILL.md",
         "plugins/muaddib/plugin.json",
         "plugins/muaddib/skills/muaddib-design/SKILL.md",

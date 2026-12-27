@@ -1,15 +1,26 @@
 ---
 name: muaddib-review
-description: Prepare and record one independent native Codex review of an open Muad’Dib implementation attempt.
+description: Run an independent native Codex review of an exact candidate, either as a managed review or as a review without inherited conversation when explicitly requested.
 ---
 
 # Review one candidate
 
-The calling session owns isolation, packet construction and writes. A fixture can start from persisted verification without invoking a Builder. Use one fresh interactive Reviewer for all three stages. Never resume, fork, share a daemon or reuse a Reviewer, even for the same commit.
+The calling session owns isolation, packet construction and writes. A fixture can start from persisted verification without invoking a Builder. Use one fresh Reviewer for all three stages. Never resume, fork or reuse a Reviewer, even for the same commit.
+
+## Review without inherited conversation
+
+Use this path only when the user explicitly requests a review with context isolation alone. The default for a saved implementation dispatch is [Managed review](#managed-review).
+
+1. Freeze the approved inputs and exact candidate using [Freeze inputs](#freeze-inputs). Prepare the audited handoff from the approved specification and applicable design, exact diff, focused supporting code and recorded verification evidence. Exclude caller history, private records, previous review conversations and tool traces. If more approved material is needed, report the gap to the caller.
+2. Audit the current project's `AGENTS.md` instructions and the expected environment metadata from trusted sources before delegation. Record the exact allowed startup blocks privately. If the runtime adds wrappers, compare against an independently captured clean startup for the same project and configuration after inspecting its content. Never use the parent transcript or the failing review as the allowed baseline. Only allow the reviewed project instructions and environment metadata. Reject additional content, even if it shares a message or tag with an allowed block.
+3. Create a fresh native `reviewer` subagent with the host's explicit no-history option. For Codex delegation that exposes `fork_turns`, set `fork_turns: "none"`. Re-read the tool schema if that option is absent. Require a supported equivalent with the same behavior or stop and report the limitation. Use the installed role and send only a qualification message. Ask the Reviewer to report unexpected input and wait, without opening the packet or using review tools.
+4. From native evidence, record the agent type, no-history option and new session ID. Compare the actual startup blocks to the audited baseline exactly, including any user-role startup messages. Keep the native qualification message distinct from startup and conversation history. Use the host's native event type and provenance to distinguish a runtime tool-catalog update from a conversation message, even when the client displays both as text. Exclude an update from the conversation comparison only when the native record identifies it as a runtime event. Compare the resulting tool inventory with the inventory already assessed and recheck any affected controls before releasing the packet. A role label, a wrapper tag, a tool name, or the Reviewer's report alone cannot establish provenance. Withhold the packet while an input is unexplained, unexpected conversation is present, the session inputs cannot be inspected, or an affected control cannot be reverified.
+5. After successful qualification, send the approved handoff to the same Reviewer for this attempt. Bind the response to the exact candidate and check snapshot. Discard it if either changed or the Reviewer reports inherited context. Present findings as a review without inherited conversation and identify any unverified runtime controls.
+6. Keep this result outside the managed review slots. It does not establish scoped reads or any other runtime permission control, satisfy a saved review policy, or consume a managed dispatch or retry.
 
 ## Managed review
 
-Require a saved `review` dispatch before launching any native session. Use the frozen attempt and private evidence comparison from that dispatch. Record the native session ID through the managed `observe` command, use the resulting checkpoint in the final attachment, and deliver only under that dispatch's ID. For the managed CLI, additionally capture native evidence supporting `read` with `scoped_read`, `delegation` with `disabled`, and `worktree` with `disabled`. If any control is unverified, withhold the packet and interrupt the dispatch. A replacement Reviewer needs a fresh reserved dispatch, native ID, temporary home, and qualification.
+Use a fresh interactive session without a shared daemon. Require a saved `review` dispatch before launching that session. Use the frozen attempt and private evidence comparison from that dispatch. Record the native session ID through the managed `observe` command, use the resulting checkpoint in the final attachment, and deliver only under that dispatch's ID. For the managed CLI, additionally capture native evidence supporting `read` with `scoped_read`, `delegation` with `disabled`, and `worktree` with `disabled`. If any control is unverified, withhold the packet and interrupt the dispatch. A replacement Reviewer needs a fresh reserved dispatch, native ID, temporary home, and qualification.
 
 ## Freeze inputs
 
@@ -21,6 +32,26 @@ Require a saved `review` dispatch before launching any native session. Use the f
 ## Prove isolation before dispatch
 
 Use a new authenticated temporary CODEX_HOME without prior records or shared services and a sanitized environment. In that home alone configure a named permission profile denying root, permitting minimal system reads and review-root reads only, network disabled and approval policy never. Disable connectors, search and delegation. Honor stricter saved policy including disabled shell. Select the audited installed reviewer.toml developer instructions as the top-level role using the native session configuration.
+
+For Codex 0.179.0 on macOS, configure the filesystem explicitly. Launch with the audited packet as the only workspace root. The tmp denials cover the implicit temporary-directory reads; keep the packet, disposable Codex home, and private fixtures in separate directories. Keep authentication available to the Codex process and verify that the Reviewer's tools cannot read its backing credentials. Use a synthetic credential marker for tool probes.
+
+```toml
+default_permissions = "reviewer"
+approval_policy = "never"
+web_search = "disabled"
+
+[permissions.reviewer.filesystem]
+":root" = "deny"
+":minimal" = "read"
+":workspace_roots" = "read"
+":tmpdir" = "deny"
+":slash_tmp" = "deny"
+
+[permissions.reviewer.network]
+enabled = false
+```
+
+Before reserving a review or a retry that would dispatch a Reviewer, run a fixture-only sandbox check in a disposable directory with the same profile and Codex version. Require a successful read of a packet fixture and permission denials for all out-of-packet fixtures, packet writes, and test network access. A sandbox startup failure or a broken probe is an inconclusive check. Leave the managed state unchanged if this preflight fails. The fixture check does not qualify the actual Reviewer session.
 
 The caller adds this block only to the fresh Reviewer's temporary `$CODEX_HOME/config.toml`. Leave ordinary user and project configuration unchanged.
 
@@ -55,7 +86,7 @@ Use the Rust evidence shapes:
 
 ## Attach from the calling session
 
-Validate output against the [CLI fixtures](../../../../tests/implementation.rs). Preserve findings for Rust validation and ordering. Map citations to digest-bound artifacts. Capture independent native control evidence without transcripts. Record one reviewer run with harness codex, harnessVersion, installed adapterVersion and nativeId when available. For context independent, write disabled, shell read_only or disabled, network disabled and connectors disabled record requested, effective, scope, mechanism, source, evidence and limitations individually. Only native enforced controls qualify. Record unknown or unavailable honestly. Include handoff inspection and session isolation evidence.
+Validate output against the [CLI reference](../../docs/cli-reference.md#implementation-results). Preserve findings for Rust validation and ordering. Map citations to digest-bound artifacts. Capture independent native control evidence without transcripts. Record one reviewer run with harness codex, harnessVersion, installed adapterVersion and nativeId when available. For context independent, write disabled, shell read_only or disabled, network disabled and connectors disabled record requested, effective, scope, mechanism, source, evidence and limitations individually. Only native enforced controls qualify. Record unknown or unavailable honestly. Include handoff inspection and session isolation evidence.
 
 Compare the returned candidateCommit and checkSnapshotId with the handoff. Repeat all reads and digest comparisons immediately before writing. Compare evaluations separately because checkSnapshotId covers checks only. Reject any drift or checkpoint conflict and require fresh review. Submit `muaddib implementation <project> <feature-id> <event.json>` with fresh opId UUID, frozen expectedCheckpoint and event containing type attach, attemptId, runs, artifacts (content and SHA-256 digest) and stages. Bind all three to the same runId and frozen checkSnapshotId. On re-review the Reviewer reports whether the exact fix was verified and cites the evidence. The caller records a resolution only in the finding's original stage with that independent confirmation, a fix reference and the correction artifact. Leave other resolutions empty. Only replay the identical envelope for the same write.
 
