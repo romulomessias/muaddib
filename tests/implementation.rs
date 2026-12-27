@@ -6,7 +6,7 @@ use std::{fs, process::Command};
 use uuid::Uuid;
 
 const ID: &str = "feature";
-const SESSION: &str = ".muaddib/sessions/feature.json";
+const SESSION: &str = "sessions/feature.json";
 
 struct Fixture {
     project: Project,
@@ -214,9 +214,9 @@ fn validates_inputs_and_blocks_review_when_checks_arrive_later() {
     f.event(f.start()).unwrap();
     let mut wrong = f.verification();
     wrong["checks"]["tests"]["verification"] = json!("true");
-    let bytes = fs::read(f.project.file(SESSION)).unwrap();
+    let bytes = fs::read(f.project.state_file(SESSION)).unwrap();
     fails(f.event(wrong), "approved verification");
-    assert_eq!(fs::read(f.project.file(SESSION)).unwrap(), bytes);
+    assert_eq!(fs::read(f.project.state_file(SESSION)).unwrap(), bytes);
     f.event(f.verification()).unwrap();
     let mut wrong = f.review(json!([]), json!([]));
     wrong["stages"]["project_skills"]["discovery"]["status"] = json!("incomplete");
@@ -493,9 +493,9 @@ fn replay_and_concurrent_writers_preserve_a_single_snapshot() {
     let f = Fixture::new();
     let start = f.envelope(f.start());
     let first = f.send(&start).unwrap();
-    let original = fs::read(f.project.file(SESSION)).unwrap();
+    let original = fs::read(f.project.state_file(SESSION)).unwrap();
     assert_eq!(f.send(&start).unwrap(), first);
-    assert_eq!(fs::read(f.project.file(SESSION)).unwrap(), original);
+    assert_eq!(fs::read(f.project.state_file(SESSION)).unwrap(), original);
     let mut other = start;
     other["event"]["designNotApplicable"] = json!("different content");
     fails(f.send(&other), "different content");
@@ -561,24 +561,24 @@ fn approved_design_must_still_match_for_emergency_completion() {
 #[test]
 fn legacy_adoption_is_explicit_and_sealed_evidence_is_immutable() {
     let f = Fixture::new();
-    let mut session = f.project.read_json(SESSION);
+    let mut session = f.project.read_state_json(SESSION);
     session["implementationProgress"] = json!("completed");
-    f.project.write_json(SESSION, &session);
-    let original = fs::read(f.project.file(SESSION)).unwrap();
+    f.project.write_state_json(SESSION, &session);
+    let original = fs::read(f.project.state_file(SESSION)).unwrap();
     assert_eq!(
         f.project.run("resume", &[ID]).unwrap()["implementationStatus"]["completion"],
         "legacy_unverified"
     );
     f.project.run("list", &[]).unwrap();
-    assert_eq!(fs::read(f.project.file(SESSION)).unwrap(), original);
+    assert_eq!(fs::read(f.project.state_file(SESSION)).unwrap(), original);
     let started = f.event(f.start()).unwrap();
     assert_eq!(started["implementation"]["legacyProgress"], "completed");
     assert_eq!(started["implementationProgress"], "in_progress");
     f.event(f.verification()).unwrap();
     f.event(json!({"type":"seal"})).unwrap();
-    let mut session = f.project.read_json(SESSION);
+    let mut session = f.project.read_state_json(SESSION);
     session["implementation"]["attempts"][0]["checks"]["tests"]["result"] = json!("edited");
-    f.project.write_json(SESSION, &session);
+    f.project.write_state_json(SESSION, &session);
     fails(
         f.project.run("status", &[ID]),
         "Sealed implementation evidence changed",
@@ -589,15 +589,15 @@ fn legacy_adoption_is_explicit_and_sealed_evidence_is_immutable() {
 fn design_lock_serializes_implementation_and_duplicate_slots_are_rejected() {
     let f = Fixture::new();
     let start = f.envelope(f.start());
-    let directory = f.project.file(".muaddib/design-sessions");
+    let directory = f.project.state_file("design-sessions");
     fs::create_dir_all(&directory).unwrap();
     let mut lock = rusqlite::Connection::open(directory.join("feature.json.lock.sqlite")).unwrap();
     let transaction = lock
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .unwrap();
-    let original = fs::read(f.project.file(SESSION)).unwrap();
+    let original = fs::read(f.project.state_file(SESSION)).unwrap();
     fails(f.send(&start), "Session is being updated");
-    assert_eq!(fs::read(f.project.file(SESSION)).unwrap(), original);
+    assert_eq!(fs::read(f.project.state_file(SESSION)).unwrap(), original);
     transaction.commit().unwrap();
     f.send(&start).unwrap();
     let raw = format!(
@@ -801,14 +801,14 @@ fn managed_dispatch_recovers_empty_slots_and_rejects_stale_review_inputs() {
     f.observe("fixture-review").unwrap();
     let mut review = f.managed_review("fixture-review", json!([]), json!([]));
     let delivery = f.delivery(review.clone());
-    let saved = fs::read(f.project.file(SESSION)).unwrap();
+    let saved = fs::read(f.project.state_file(SESSION)).unwrap();
     let mut drift: Value = serde_json::from_slice(&saved).unwrap();
     drift["implementation"]["attempts"][0]["evaluations"]["acceptance"]["rationale"] =
         json!("changed");
     f.project
-        .write(SESSION, serde_json::to_vec(&drift).unwrap());
+        .write_state(SESSION, serde_json::to_vec(&drift).unwrap());
     fails(f.send(&delivery), "Review inputs changed");
-    f.project.write(SESSION, saved);
+    f.project.write_state(SESSION, saved);
     let mut uncertain = review.clone();
     uncertain["runs"]["reviewer"]["controls"]["context"]["effective"] = json!("unknown");
     fails(

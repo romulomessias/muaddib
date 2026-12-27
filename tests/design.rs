@@ -138,7 +138,7 @@ fn legacy_pen_sessions_resolve_native_tool_and_reject_switching_after_save() {
     assert!(legacy["artifactStatus"].is_null());
     legacy.as_object_mut().unwrap().remove("tool");
     legacy.as_object_mut().unwrap().remove("artifactStatus");
-    p.write_json(".muaddib/design-sessions/legacy.json", &legacy);
+    p.write_state_json("design-sessions/legacy.json", &legacy);
     assert_eq!(d.read()["tool"], "pen");
     fails(
         d.event(

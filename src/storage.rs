@@ -1,8 +1,9 @@
 use anyhow::{bail, ensure, Context, Result};
 use rusqlite::{Connection, ErrorCode, TransactionBehavior};
 use serde::{de::DeserializeOwned, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
-    fs,
+    env, fs,
     io::{self, Write},
     path::{Path, PathBuf},
     time::Duration,
@@ -34,12 +35,64 @@ pub fn feature_id(id: &str) -> Result<()> {
     Ok(())
 }
 
+pub fn project_state_directory(root: &Path, project: &Path) -> Result<PathBuf> {
+    let project = dunce::canonicalize(project).context("Resolve project path for state storage")?;
+    let name: String = project
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("project")
+        .chars()
+        .take(48)
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+                ch
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let key = format!(
+        "{:x}",
+        Sha256::digest(project.as_os_str().as_encoded_bytes())
+    );
+    Ok(root.join(format!("{name}-{key}")).join("state"))
+}
+
+pub fn state_directories(project: &Path) -> Result<[PathBuf; 2]> {
+    let root = match env::var_os("MUADDIB_STATE_DIR") {
+        Some(path) => PathBuf::from(path),
+        None => env::home_dir()
+            .context("Cannot locate the Muad’Dib state directory")?
+            .join(".muaddib"),
+    };
+    ensure!(
+        root.is_absolute(),
+        "MUADDIB_STATE_DIR must be an absolute path."
+    );
+    Ok([
+        project_state_directory(&root, project)?,
+        project.join(".muaddib"),
+    ])
+}
+
 pub fn session_path(project: &Path, folder: &str, id: &str) -> Result<PathBuf> {
     feature_id(id)?;
-    Ok(project
-        .join(".muaddib")
-        .join(folder)
-        .join(format!("{id}.json")))
+    let [global, legacy] = state_directories(project)?;
+    let filename = format!("{id}.json");
+    let has_feature = |root: &Path| -> Result<bool> {
+        Ok(root.join("sessions").join(&filename).try_exists()?
+            || root.join("design-sessions").join(&filename).try_exists()?)
+    };
+    let root = if has_feature(&legacy)? {
+        ensure!(
+            !has_feature(&global)?,
+            "Feature {id} has both global and project-local state. Resolve the duplicate before continuing."
+        );
+        legacy
+    } else {
+        global
+    };
+    Ok(root.join(folder).join(filename))
 }
 
 pub fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T> {

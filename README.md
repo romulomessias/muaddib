@@ -30,7 +30,7 @@ Review the recorded checks, findings, and blockers before deciding whether to ac
 
 ## Check progress and resume
 
-Use the same project and feature ID when you return to a feature. Sessions are stored in `.muaddib` inside your project.
+Use the same project and feature ID when you return to a feature. New features store their state under `~/.muaddib/<project>/state`, with separate files for each feature. The project directory name includes a fingerprint of the resolved project path so different checkouts with the same name stay separate. Set `MUADDIB_STATE_DIR` to an absolute path to use a different storage root. Existing features stored under a project’s `.muaddib` directory continue to use those files.
 
 | To see | Run |
 | --- | --- |

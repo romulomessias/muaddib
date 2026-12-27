@@ -58,12 +58,14 @@ pub fn persisted(value: &Value) -> Value {
 }
 pub struct Project {
     pub dir: TempDir,
+    pub state_root: TempDir,
     pub path_override: Option<OsString>,
 }
 impl Project {
     pub fn new() -> Self {
         Self {
             dir: tempfile::tempdir().unwrap(),
+            state_root: tempfile::tempdir().unwrap(),
             path_override: None,
         }
     }
@@ -72,6 +74,22 @@ impl Project {
     }
     pub fn file(&self, path: &str) -> PathBuf {
         self.path().join(path)
+    }
+    pub fn state_file(&self, path: &str) -> PathBuf {
+        muaddib::storage::project_state_directory(self.state_root.path(), self.path())
+            .unwrap()
+            .join(path)
+    }
+    pub fn read_state_json(&self, path: &str) -> Value {
+        serde_json::from_slice(&fs::read(self.state_file(path)).unwrap()).unwrap()
+    }
+    pub fn write_state(&self, path: &str, bytes: impl AsRef<[u8]>) {
+        let file = self.state_file(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, bytes).unwrap();
+    }
+    pub fn write_state_json(&self, path: &str, value: &Value) {
+        self.write_state(path, serde_json::to_vec(value).unwrap());
     }
     pub fn write(&self, path: &str, bytes: impl AsRef<[u8]>) {
         let file = self.file(path);
@@ -86,7 +104,11 @@ impl Project {
     }
     pub fn command(&self, cmd: &str, args: &[&str]) -> Command {
         let mut command = Command::new(CLI);
-        command.arg(cmd).arg(self.path()).args(args);
+        command
+            .arg(cmd)
+            .arg(self.path())
+            .args(args)
+            .env("MUADDIB_STATE_DIR", self.state_root.path());
         if let Some(path) = &self.path_override {
             command.env("PATH", path);
         }
