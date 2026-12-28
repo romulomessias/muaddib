@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.0](https://github.com/romulomessias/muaddib/compare/v0.4.0...v0.5.0) (2026-12-28)
+
+
+### Features
+
+* store project state outside the repository ([#31](https://github.com/romulomessias/muaddib/issues/31)) ([89c126e](https://github.com/romulomessias/muaddib/commit/89c126e01a96d306576e1276ee3e0b7742ee978a))
+
+
+### Bug Fixes
+
+* simplify managed review handoff ([#33](https://github.com/romulomessias/muaddib/issues/33)) ([155e5ba](https://github.com/romulomessias/muaddib/commit/155e5ba1d7dd75213925abc2ec5f24202402d410))
+
 ## [0.4.0](https://github.com/romulomessias/muaddib/compare/v0.3.0...v0.4.0) (2026-12-27)
 
 
