@@ -550,8 +550,20 @@ impl Execution {
             next
         };
         let pending_reviews = attempt.map(|attempt| self.pending_reviews(attempt));
+        let pull_request_status = if self.association.pull_request.is_some() {
+            "associated"
+        } else if input_error.is_none()
+            && result_error.is_none()
+            && next_action == Next::AwaitDecision
+            && Self::current_attempt(session).is_some_and(|(state, _)| state.blockers().is_empty())
+        {
+            "ready"
+        } else {
+            "pending"
+        };
         json!({
             "nextAction": next_action, "pendingAction": next,
+            "pullRequestStatus": pull_request_status,
             "dispatch": self.active(),
             "pause": self.dispatches.last().and_then(|d| d.interrupted.as_ref()),
             "pendingReviews": pending_reviews,

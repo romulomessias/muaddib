@@ -193,13 +193,7 @@ enum Stage {
 }
 
 const STAGES: [Stage; 3] = [Stage::General, Stage::Engineering, Stage::ProjectSkills];
-const CONTROLS: [(Control, Restriction); 5] = [
-    (Control::Context, Restriction::Independent),
-    (Control::Write, Restriction::Disabled),
-    (Control::Shell, Restriction::ReadOnly),
-    (Control::Network, Restriction::Disabled),
-    (Control::Connectors, Restriction::Disabled),
-];
+const CONTROLS: [(Control, Restriction); 1] = [(Control::Context, Restriction::Independent)];
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

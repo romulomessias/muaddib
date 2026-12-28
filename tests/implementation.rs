@@ -797,6 +797,7 @@ fn managed_dispatch_recovers_empty_slots_and_rejects_stale_review_inputs() {
     f.send(&f.delivery(json!({"type":"attach","evaluations":evaluations})))
         .unwrap();
 
+    assert_eq!(f.attempt()["managed"]["pullRequestStatus"], "pending");
     f.reserve("review").unwrap();
     f.observe("fixture-review").unwrap();
     let mut review = f.managed_review("fixture-review", json!([]), json!([]));
@@ -824,9 +825,15 @@ fn managed_dispatch_recovers_empty_slots_and_rejects_stale_review_inputs() {
     );
     f.observe("fixture-review-retry").unwrap();
     review["runs"]["reviewer"]["nativeId"] = json!("fixture-review-retry");
+    // The default policy needs no sandbox controls beyond native no-history delegation.
+    review["runs"]["reviewer"]["controls"]
+        .as_object_mut()
+        .unwrap()
+        .retain(|key, _| key == "context");
     f.send(&f.delivery(review)).unwrap();
     f.event(json!({"type":"seal"})).unwrap();
     assert_eq!(f.attempt()["nextAction"], "await_decision");
+    assert_eq!(f.attempt()["managed"]["pullRequestStatus"], "ready");
     f.decide(approve()).unwrap();
     f.complete().unwrap();
     assert_eq!(f.attempt()["nextAction"], "completed");

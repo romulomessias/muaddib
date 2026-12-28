@@ -32,6 +32,8 @@ An exception records the approver, reason, kind (`small_change` or `emergency`),
 
 After explicit approval, resume the feature with [`$muaddib-feature`](../skills/muaddib-feature/SKILL.md). It uses the existing Builder and Reviewer skills to operate an isolated worktree, verify exact commits and collect the approval for a sealed attempt. The CLI's `implementationStatus.nextAction` describes the persisted workflow. The existing `nextAction` continues to describe specification approval. Codex verifies live activity before reporting an active agent.
 
+The managed `pullRequestStatus` is `pending` until the verified candidate has a sealed, eligible review with no remaining blockers, `ready` when it can be submitted for human decision, and `associated` when a pull request URL has already been recorded. This status does not control GitHub itself.
+
 Managed commands use the existing event file. For example, reserve verification when the current state returns `dispatch_verification`.
 
 ```json
@@ -56,7 +58,7 @@ Managed commands use the existing event file. For example, reserve verification 
 | `refresh_design` | Newly approved `approvedDesignRevision` and `handoffDigest`. |
 | `authorize_restart` | New feature ID `successor`, `authorizedBy` and `reason`. Seal any prior attempt and settle dispatches first. |
 
-New managed sessions require native evidence for independent context, disabled writes, read-only or disabled shell, disabled network and disabled connectors. The confirmed policy can also require `read: scoped_read`, `delegation: disabled` or `worktree: disabled` through `reviewControls`. Existing sessions keep their saved policy. Reviewers must follow the handoff instructions and leave other sessions untouched.
+New managed sessions require native evidence of a fresh Reviewer with independent context. The confirmed policy may require additional controls through `reviewControls`; existing sessions keep their saved policy. Reviewers must follow the handoff instructions and leave other sessions untouched. No-history delegation is not a technical guarantee against accessing other data.
 
 Deliver a managed `start` or `attach` by placing the reserved `dispatchId` alongside `opId` and `expectedCheckpoint` in the event file. Start uses the policy already fixed by `begin`. Verification writes only empty slots. Review writes the three stages together, from one independent native run, after all required checks and evaluations pass. Corrections must use a new commit and cite a current check artifact linking each corrected finding to its sealed source and new attempt. The caller confirms resolution with evidence from the independent re-review. Human decisions and completion use the existing `attemptId` and `snapshotId` contract.
 
@@ -70,4 +72,4 @@ Two corrections and one transient re-execution are available initially. Reservat
 
 At `await_retry_disposition`, present the exact sealed snapshot and blockers. A deterministic failure requires disposition by the responsible person. A transient retry of populated results requires a recorded evidence basis for that snapshot before a retry reservation can consume budget.
 
-The managed CLI fixtures in `tests/implementation.rs` use synthetic control and review evidence to exercise these transitions. Authenticated validation of the managed workflow is a separate acceptance criterion. It requires the effective Reviewer to pass the [native isolation checks in the Reviewer skill](../skills/muaddib-review/SKILL.md#prove-isolation-before-dispatch), followed by a recorded finding, Builder correction, new clean-checkout verification and independent re-review. Record the worktree, full commits, attempt identities, observed controls and blocked checks in the feature's PR. Keep the feature open while that evidence is pending.
+The managed CLI fixtures in `tests/implementation.rs` use synthetic control and review evidence to exercise these transitions. Authenticated validation of the managed workflow is a separate acceptance criterion. It requires the effective Reviewer to pass a fresh no-history Reviewer as described in the [Reviewer skill](../skills/muaddib-review/SKILL.md), followed by a recorded finding, Builder correction, new clean-checkout verification and independent re-review. Record the worktree, full commits, attempt identities, observed controls and blocked checks in the feature's PR. Keep the feature open while that evidence is pending.
