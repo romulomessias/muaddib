@@ -27,9 +27,30 @@ pub fn validate(value: Value) -> Result<Value> {
         "implementationSteps",
         "acceptanceCriteria",
     ];
+    let missing: Vec<_> = names
+        .iter()
+        .filter(|name| !fields.contains_key(**name))
+        .copied()
+        .collect();
+    let unknown: Vec<_> = fields
+        .keys()
+        .filter(|name| !names.contains(&name.as_str()))
+        .map(String::as_str)
+        .collect();
     ensure!(
-        fields.len() == names.len() && names.iter().all(|name| fields.contains_key(*name)),
-        "Invalid specification fields."
+        missing.is_empty() && unknown.is_empty(),
+        "Invalid specification fields. Required: {}. Missing: {}. Unknown: {}.",
+        names.join(", "),
+        if missing.is_empty() {
+            "none".into()
+        } else {
+            missing.join(", ")
+        },
+        if unknown.is_empty() {
+            "none".into()
+        } else {
+            unknown.join(", ")
+        }
     );
     // Zod previously emitted fields in schema order; preserve the exact fingerprint.
     let mut normalized = Map::new();
@@ -120,7 +141,13 @@ mod tests {
         assert!(validate(Value::Null).is_err());
         let mut extra = raw.clone();
         extra["extra"] = json!(true);
-        assert!(validate(extra).is_err());
+        let error = validate(extra).unwrap_err().to_string();
+        assert!(error.contains("Unknown: extra"));
+        assert!(error.contains("Missing: none"));
+        assert!(validate(json!({}))
+            .unwrap_err()
+            .to_string()
+            .contains("Missing: summary, requirements, implementationSteps, acceptanceCriteria"));
         let mut blank = raw;
         blank["summary"] = json!("  ");
         assert!(validate(blank).is_err());
