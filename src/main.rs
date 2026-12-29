@@ -9,7 +9,7 @@ use std::{
     process::ExitCode,
 };
 
-const USAGE: &str = "Usage: muaddib setup | design <project> <feature-id> [event.json] | design-fingerprint <project> <elyx-project> <screen.elyx> <screen-ref> | record-spec <project> <feature-id> <spec.json> [predecessor-feature-id] | revise-spec <project> <feature-id> <spec.json> <base-spec-hash> <base-version-id> | list <project> | resume <project> <feature-id> | status <project> <feature-id> | approve <project> <feature-id> <spec-hash> <version-id> | request-changes <project> <feature-id> <spec-hash> <version-id> <feedback> | implementation <project> <feature-id> [event.json] | progress <project> <feature-id> <not_started|in_progress|completed>";
+const USAGE: &str = "Usage: muaddib spec-schema | setup | design <project> <feature-id> [event.json] | design-fingerprint <project> <elyx-project> <screen.elyx> <screen-ref> | record-spec <project> <feature-id> <spec.json> [predecessor-feature-id] | revise-spec <project> <feature-id> <spec.json> <base-spec-hash> <base-version-id> | list <project> | resume <project> <feature-id> | status <project> <feature-id> | approve <project> <feature-id> <spec-hash> <version-id> | request-changes <project> <feature-id> <spec-hash> <version-id> <feedback> | implementation <project> <feature-id> [event.json] | progress <project> <feature-id> <not_started|in_progress|completed>";
 
 fn emit(value: &impl Serialize) -> Result<()> {
     let mut out = io::stdout().lock();
@@ -73,6 +73,7 @@ fn main_command(args: &[String]) -> Result<()> {
             println!("{USAGE}");
             return Ok(());
         }
+        ["spec-schema"] => return emit(&spec::schema()),
         ["setup"] => return setup(),
         ["setup", ..] => bail!("{USAGE}"),
         _ => {}

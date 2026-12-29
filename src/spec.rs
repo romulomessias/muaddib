@@ -2,6 +2,23 @@ use anyhow::{ensure, Result};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
+const SPEC_FIELDS: [&str; 4] = [
+    "summary",
+    "requirements",
+    "implementationSteps",
+    "acceptanceCriteria",
+];
+
+/// Machine-readable input contract. Text must remain nonempty after Muad'Dib Unicode trimming.
+pub fn schema() -> Value {
+    let mut properties = Map::new();
+    properties.insert(SPEC_FIELDS[0].into(), serde_json::json!({"type":"string", "minLength":1, "description":"Must remain nonempty after Muad'Dib Unicode trimming."}));
+    for name in &SPEC_FIELDS[1..] {
+        properties.insert((*name).into(), serde_json::json!({"type":"array", "minItems":1, "items":{"type":"string", "minLength":1, "description":"Must remain nonempty after Muad'Dib Unicode trimming."}}));
+    }
+    serde_json::json!({"$schema":"https://json-schema.org/draft/2020-12/schema", "type":"object", "additionalProperties":false, "required": SPEC_FIELDS, "properties":properties})
+}
+
 /// JS trim's Unicode whitespace set (including BOM, excluding NEL).
 pub fn trim(text: &str) -> &str {
     text.trim_matches(|c: char| matches!(c, '\u{0009}'..='\u{000d}' | '\u{0020}' | '\u{00a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}'))
@@ -21,15 +38,31 @@ pub fn validate(value: Value) -> Result<Value> {
     let fields = value
         .as_object()
         .ok_or_else(|| anyhow::anyhow!("Expected a specification object."))?;
-    let names = [
-        "summary",
-        "requirements",
-        "implementationSteps",
-        "acceptanceCriteria",
-    ];
+    let names = SPEC_FIELDS;
+    let missing: Vec<_> = names
+        .iter()
+        .filter(|name| !fields.contains_key(**name))
+        .copied()
+        .collect();
+    let unknown: Vec<_> = fields
+        .keys()
+        .filter(|name| !names.contains(&name.as_str()))
+        .map(String::as_str)
+        .collect();
     ensure!(
-        fields.len() == names.len() && names.iter().all(|name| fields.contains_key(*name)),
-        "Invalid specification fields."
+        missing.is_empty() && unknown.is_empty(),
+        "Invalid specification fields. Required: {}. Missing: {}. Unknown: {}.",
+        names.join(", "),
+        if missing.is_empty() {
+            "none".into()
+        } else {
+            missing.join(", ")
+        },
+        if unknown.is_empty() {
+            "none".into()
+        } else {
+            unknown.join(", ")
+        }
     );
     // Zod previously emitted fields in schema order; preserve the exact fingerprint.
     let mut normalized = Map::new();
@@ -120,10 +153,29 @@ mod tests {
         assert!(validate(Value::Null).is_err());
         let mut extra = raw.clone();
         extra["extra"] = json!(true);
-        assert!(validate(extra).is_err());
+        let error = validate(extra).unwrap_err().to_string();
+        assert!(error.contains("Unknown: extra"));
+        assert!(error.contains("Missing: none"));
+        assert!(validate(json!({}))
+            .unwrap_err()
+            .to_string()
+            .contains("Missing: summary, requirements, implementationSteps, acceptanceCriteria"));
         let mut blank = raw;
         blank["summary"] = json!("  ");
         assert!(validate(blank).is_err());
+    }
+    #[test]
+    fn schema_matches_validator_field_contract() {
+        let schema = schema();
+        assert_eq!(schema["required"], json!(SPEC_FIELDS));
+        assert_eq!(schema["additionalProperties"], false);
+        for name in SPEC_FIELDS {
+            assert!(schema["properties"].get(name).is_some());
+        }
+        assert_eq!(
+            schema["properties"].as_object().unwrap().len(),
+            SPEC_FIELDS.len()
+        );
     }
     #[test]
     fn javascript_object_key_order_and_numbers() {
